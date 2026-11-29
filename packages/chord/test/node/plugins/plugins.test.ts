@@ -6,7 +6,8 @@
 
 import { getEventListeners } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import type * as FsPromises from "node:fs/promises";
+import { realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "../../../src/context/index.ts";
@@ -22,6 +23,7 @@ import {
 	type RolloutHost,
 	type RolloutStep,
 } from "../../../src/node/plugins/index.ts";
+import { PluginWatcher } from "../../../src/node/plugins/watcher.ts";
 import { constant } from "../../../src/state/index.ts";
 import {
 	changesOf,
@@ -43,6 +45,39 @@ import {
 	writePackage,
 	writePlugin,
 } from "./support.ts";
+
+/**
+ * The next read of a file held after its bytes arrived until `resume` resolves (`reached` says it got there): a save
+ * or a discovery made during a build, between its read of a file and its end (`holdRead`).
+ */
+const reads = vi.hoisted(() => ({
+	path: "",
+	reached: Promise.withResolvers<void>(),
+	resume: Promise.withResolvers<void>(),
+}));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+	const original = await importOriginal<typeof FsPromises>();
+	return {
+		...original,
+		readFile: async (...args: Parameters<typeof FsPromises.readFile>) => {
+			const bytes = await original.readFile(...args);
+			if (args[0] === reads.path) {
+				reads.path = "";
+				reads.reached.resolve();
+				await reads.resume.promise;
+			}
+			return bytes;
+		},
+	};
+});
+
+/** Holds the next read of `path` (a real path) until `reads.resume` resolves. */
+function holdRead(path: string): void {
+	reads.path = path;
+	reads.reached = Promise.withResolvers();
+	reads.resume = Promise.withResolvers();
+}
 
 /** How many facets were built in this file, by anyone; `fail` makes the next build reject (esbuild's service lost). */
 const builds = vi.hoisted(() => ({ count: 0, fail: false }));
@@ -719,6 +754,695 @@ describe("plugins whose files move, and removed plugins (slice 12 fix round 2, S
 		await writeFile(join(root, "contracts", "contract.ts"), "export const c = 2;");
 		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@test/contracts"), { timeout: 5_000 });
 		expect(plugins.state.value.dirty).not.toContain("@test/user");
+		plugins.close();
+	});
+});
+
+describe("shared entries across roots (ERNDL-1292, D5, D60 Q-13)", () => {
+	/** The polls plugin's kind file: a contract of version `version` and a kind labelled `label`. */
+	const pollsKind = (version: number, label: string) =>
+		[
+			'import { int, local } from "@earendil-works/chord";',
+			`export const Tally = local("polls.tally", { version: ${version}, params: {}, members: { votes: int() } });`,
+			`export const PollsKind = { name: "polls.poll", label: ${JSON.stringify(label)} };`,
+		].join("\n");
+	const Shown = local("c.shown", { version: 1, params: {}, members: { label: str() } });
+
+	/** A facet serving `Shown`, labelled with the kind's label and its contract's version (from the imported copy). */
+	const showsKind = [
+		'import { constant, defineFacet, local, str } from "@earendil-works/chord";',
+		'import { PollsKind, Tally } from "@a/polls/kind";',
+		'const Shown = local("c.shown", { version: 1, params: {}, members: { label: str() } });',
+		'export default defineFacet((host) => host.serve(Shown, () => ({ label: constant(PollsKind.label + " v" + Tally.version) })));',
+	].join("\n");
+
+	/** The component over `roots`, sharing `kind`. */
+	async function shared(roots: readonly string[]): Promise<Plugins> {
+		await settleFileEvents();
+		const plugins = createPlugins(
+			{ roots, kinds: kindsOf(HOST_PACKAGES), shared: ["kind"], onError: () => {} },
+			context,
+		);
+		await settleFileEvents();
+		return plugins;
+	}
+
+	it("dirties the importer in another root on an edit of the kind; an apply rebuilds it on every host", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		await writePlugin(a, "polls", "@a/polls", { "kind.ts": pollsKind(1, "first") });
+		await writePlugin(b, "voter", "@b/voter", {
+			"server.ts": showsKind,
+			"worker.ts": showsKind,
+		});
+		const plugins = await shared([a, b]);
+		const server = createHost({ onError: () => {} });
+		const worker = createHost({ onError: () => {} });
+		await plugins.load(server, { kind: "server", core: [], modules: HOST_PACKAGES }, context);
+		await plugins.load(worker, { kind: "worker", core: [], modules: HOST_PACKAGES }, context);
+		const label = async (host: Host) => (await host.get(Shown, {}, context)).label.value;
+		expect([await label(server), await label(worker)]).toEqual(["first v1", "first v1"]);
+		await writeFile(join(a, "polls", "kind.ts"), pollsKind(2, "second"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toEqual(["@a/polls", "@b/voter"]), { timeout: 5_000 });
+		const rolled = await plugins.apply([plugins.step("server", server), plugins.step("worker", worker)], context);
+		expect(rolled.steps.map(({ name, hosts }) => [name, reportOf(hosts).plugins.changed])).toEqual([
+			["server", ["@b/voter"]],
+			["worker", ["@b/voter"]],
+		]);
+		expect([await label(server), await label(worker)]).toEqual(["second v2", "second v2"]);
+		expect(plugins.state.value.dirty).toEqual([]);
+		await server.close(context);
+		await worker.close(context);
+		plugins.close();
+	});
+
+	it("matches the kind's contract by name across two importers' copies; one apply of the kind rebuilds both", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const c = await tempRoot();
+		await writePlugin(a, "polls", "@a/polls", { "kind.ts": pollsKind(1, "first") });
+		// Each importer inlines its own copy of the kind: the server of the contract and its user share no object.
+		await writePlugin(b, "counter", "@b/counter", {
+			"worker.ts": [
+				'import { constant, defineFacet } from "@earendil-works/chord";',
+				'import { Tally } from "@a/polls/kind";',
+				"export default defineFacet((host) => host.serve(Tally, () => ({ votes: constant(Tally.version * 10) })));",
+			].join("\n"),
+		});
+		await writePlugin(c, "shower", "@c/shower", {
+			"worker.ts": [
+				'import { defineFacet, local, str } from "@earendil-works/chord";',
+				'import { PollsKind, Tally } from "@a/polls/kind";',
+				'const Shown = local("c.shown", { version: 1, params: {}, members: { label: str() } });',
+				"export default defineFacet((host) => host.serve(Shown, (_, self) => ({",
+				'  label: self.derive([self.get(Tally, {}).votes], ([votes]) => PollsKind.label + " " + votes),',
+				"})));",
+			].join("\n"),
+		});
+		const plugins = await shared([a, b, c]);
+		const host = createHost({ onError: () => {} });
+		await plugins.load(host, { kind: "worker", core: [], modules: HOST_PACKAGES }, context);
+		const copies = (await plugins.scripts("worker", context)).map(({ built }) =>
+			built.kind === "script" ? built.copied.map((file) => file.slice(file.lastIndexOf("/") + 1)) : [],
+		);
+		expect(copies).toEqual([["kind.ts"], ["kind.ts"]]);
+		const shown = await host.get(Shown, {}, context);
+		expect(shown.label.value).toBe("first 10");
+		await writeFile(join(a, "polls", "kind.ts"), pollsKind(2, "second"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toEqual(["@a/polls", "@b/counter", "@c/shower"]), {
+			timeout: 5_000,
+		});
+		const rolled = await plugins.apply([plugins.step("worker", host)], context);
+		expect(reportOf(rolled.steps[0]!.hosts).plugins.changed).toEqual(["@b/counter", "@c/shower"]);
+		expect(failedNames(reportOf(rolled.steps[0]!.hosts))).toEqual([]);
+		// The old attempt of the reader serves until its successor's request of the new contract binds (a restart).
+		await vi.waitFor(() => expect(shown.label.value).toBe("second 20"));
+		await host.close(context);
+		plugins.close();
+	});
+
+	it("builds again what read a removed plugin, unnamed: it fails naming the plugin, keeps its facet, stays dirty", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		await writePlugin(a, "polls", "@a/polls", { "kind.ts": pollsKind(1, "first") });
+		// A same-root importer by relative path (a copied contract) is a reader as well.
+		await writePlugin(a, "near", "@a/near", {
+			"server.ts": showsKind.replace('"@a/polls/kind"', '"../polls/kind.ts"'),
+		});
+		await writePlugin(b, "voter", "@b/voter", { "worker.ts": showsKind });
+		const plugins = await shared([a, b]);
+		const server = createHost({ onError: () => {} });
+		const worker = createHost({ onError: () => {} });
+		await plugins.load(server, { kind: "server", core: [], modules: HOST_PACKAGES }, context);
+		await plugins.load(worker, { kind: "worker", core: [], modules: HOST_PACKAGES }, context);
+		const steps = [plugins.step("server", server), plugins.step("worker", worker)];
+		// The plugin goes by its package.json: its kind file stays, so no file a reader read changes and only the readers
+		// rule builds and marks them (they are not named, and no event of theirs comes).
+		rmSync(join(a, "polls", "package.json"));
+		const built = await plugins.build(["@a/polls"], context);
+		expect(built.removed).toEqual(["@a/polls"]);
+		expect(built.facets.map((facet) => [facet.plugin, facet.kind === "failed" ? facet.errors : []])).toEqual([
+			["@a/near", ['server.ts:2:34: "../polls/kind.ts": not a file of a plugin in this root']],
+			["@b/voter", ['worker.ts:2:34: "@a/polls/kind": no plugin "@a/polls" is loaded']],
+		]);
+		const rolled = await plugins.rollout(steps, built, context);
+		expect(rolled.steps.map(({ hosts }) => failedNames(reportOf(hosts)))).toEqual([["@a/near"], ["@b/voter"]]);
+		expect([
+			(await server.get(Shown, {}, context)).label.value,
+			(await worker.get(Shown, {}, context)).label.value,
+		]).toEqual(["first v1", "first v1"]);
+		expect(plugins.state.value.dirty).toEqual(["@a/near", "@b/voter"]);
+		// The plugin returns: the next apply builds its readers again, and their marks clear.
+		await writePlugin(a, "polls", "@a/polls", { "kind.ts": pollsKind(2, "back") });
+		await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+		const back = await plugins.apply(steps, context);
+		expect(back.steps.map(({ hosts }) => reportOf(hosts).plugins.changed)).toEqual([["@a/near"], ["@b/voter"]]);
+		expect((await worker.get(Shown, {}, context)).label.value).toBe("back v2");
+		expect(plugins.state.value.dirty).toEqual([]);
+		await server.close(context);
+		await worker.close(context);
+		plugins.close();
+	});
+});
+
+describe("what makes a reader of shared entries stale (ERNDL-1292 round 1)", () => {
+	/** A worker facet showing `@a/polls`'s kind (not evaluated: the steps here have no hosts). */
+	const reader = 'import { title } from "@a/polls/kind";\nexport default title;';
+	const title = (text: string) => `export const title = ${JSON.stringify(text)};`;
+	/** A step of `worker` facets with no running hosts (a workers step with no sessions). */
+	const noHosts: RolloutStep = { name: "workers", kinds: ["worker"], reload: async () => ({ hosts: [] }) };
+
+	/** The component over `roots` sharing `kind`, and what plugin `name`'s current worker script shows. */
+	async function unstarted(roots: readonly string[]) {
+		await settleFileEvents();
+		const plugins = createPlugins(
+			{ roots, kinds: kindsOf(HOST_PACKAGES), shared: ["kind"], onError: () => {} },
+			context,
+		);
+		await settleFileEvents();
+		const shows = (name: string) => {
+			const built = plugins.current("worker")!.find(({ plugin }) => plugin.name === name)!.built;
+			return built.kind === "script" ? /"(VALUE_\w+)"/.exec(built.source)?.[1] : built.errors.join("; ");
+		};
+		return { plugins, shows };
+	}
+
+	/** `unstarted`, with the worker kind's first set made (its first use). */
+	async function sharing(roots: readonly string[]) {
+		const made = await unstarted(roots);
+		await made.plugins.scripts("worker", context);
+		return made;
+	}
+
+	it("rebuilds a reader on its npm package when a plugin of that name appears: one copy per package", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const dir = await writePlugin(
+			b,
+			"reader",
+			"@b/reader",
+			{ "worker.ts": reader },
+			{ dependencies: { "@a/polls": "1.0.0" } },
+		);
+		await writePackage(dir, "@a/polls", { "kind.js": 'exports.title = "VALUE_INSTALLED";' });
+		const { plugins, shows } = await sharing([a, b]);
+		expect(shows("@b/reader")).toBe("VALUE_INSTALLED");
+		await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_LOADED") });
+		await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+		const built = await plugins.build([], context);
+		expect(Object.keys(built.plugins)).toEqual(["@a/polls", "@b/reader"]);
+		await plugins.rollout([noHosts], built, context);
+		expect(shows("@b/reader")).toBe("VALUE_LOADED");
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("rebuilds a reader when another root's plugin of the name wins (the first one went)", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const first = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_FIRST") });
+		await writePlugin(b, "polls", "@a/polls", { "kind.ts": title("VALUE_SECOND") });
+		await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		const { plugins, shows } = await sharing([a, b]);
+		expect(shows("@b/reader")).toBe("VALUE_FIRST");
+		rmSync(join(first, "package.json"));
+		const built = await plugins.build(["@a/polls"], context);
+		expect(Object.keys(built.plugins)).toEqual(["@a/polls", "@b/reader"]);
+		await plugins.rollout([noHosts], built, context);
+		expect(shows("@b/reader")).toBe("VALUE_SECOND");
+		plugins.close();
+	});
+
+	it("dirties the readers when a second kind file appears: the next apply fails them, kept and dirty", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_FIRST") });
+		await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		const { plugins, shows } = await sharing([a, b]);
+		await writeFile(join(polls, "kind.js"), title("VALUE_SECOND"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toEqual(["@a/polls", "@b/reader"]), { timeout: 5_000 });
+		const rolled = await plugins.apply([noHosts], context);
+		expect(rolled.stopped).toBeUndefined();
+		expect(shows("@b/reader")).toBe(
+			'worker.ts:1:23: "@a/polls/kind": plugin "@a/polls" has two kind files: kind.js, kind.ts',
+		);
+		expect(plugins.state.value.dirty).toEqual(["@b/reader"]);
+		plugins.close();
+	});
+
+	it("dirties the readers when the kind file's link is retargeted inside its plugin", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", {
+			"one.ts": title("VALUE_FIRST"),
+			"two.ts": title("VALUE_SECOND"),
+		});
+		await symlink("one.ts", join(polls, "kind.ts"));
+		await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		const { plugins, shows } = await sharing([a, b]);
+		expect(shows("@b/reader")).toBe("VALUE_FIRST");
+		await symlink("two.ts", join(polls, "next"));
+		await rename(join(polls, "next"), join(polls, "kind.ts"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@b/reader"), { timeout: 5_000 });
+		await plugins.apply([noHosts], context);
+		expect(shows("@b/reader")).toBe("VALUE_SECOND");
+		plugins.close();
+	});
+
+	it("keeps a failed reader dirty where no host reported its failure (a step without running hosts)", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_FIRST") });
+		await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		const { plugins } = await sharing([a, b]);
+		rmSync(join(polls, "package.json"));
+		const built = await plugins.build(["@a/polls"], context);
+		expect(built.facets.map(({ plugin, kind }) => [plugin, kind])).toEqual([["@b/reader", "failed"]]);
+		const rolled = await plugins.rollout([noHosts], built, context);
+		expect(rolled.steps).toEqual([{ name: "workers", hosts: [] }]);
+		expect(plugins.state.value.dirty).toEqual(["@b/reader"]);
+		plugins.close();
+	});
+
+	it("keeps a save of a file a build reads for the first time, made before the build ends: the next apply takes it", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_FIRST") });
+		const dir = await writePlugin(b, "reader", "@b/reader", { "worker.ts": 'export default "no kind yet";' });
+		const { plugins, shows } = await sharing([a, b]);
+		await writeFile(join(dir, "worker.ts"), reader);
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toEqual(["@b/reader"]), { timeout: 5_000 });
+		holdRead(join(await realpath(polls), "kind.ts"));
+		try {
+			const first = plugins.apply([noHosts], context);
+			await reads.reached.promise;
+			// Saved after the build read the kind, before it said what it read.
+			await writeFile(join(polls, "kind.ts"), title("VALUE_SECOND"));
+			await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@a/polls"), { timeout: 5_000 });
+			const next = plugins.apply([noHosts], context);
+			reads.resume.resolve();
+			await Promise.all([first, next]);
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(shows("@b/reader")).toBe("VALUE_SECOND");
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("follows a chain of kinds: an edit of the inner one rebuilds the outer one's importer; its removal fails it", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const notes = await writePlugin(a, "notes", "@a/notes", { "kind.ts": title("VALUE_FIRST") });
+		await writePlugin(a, "polls", "@a/polls", { "kind.ts": 'export { title } from "@a/notes/kind";' });
+		await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		const { plugins, shows } = await sharing([a, b]);
+		expect(shows("@b/reader")).toBe("VALUE_FIRST");
+		await writeFile(join(notes, "kind.ts"), title("VALUE_SECOND"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@b/reader"), { timeout: 5_000 });
+		await plugins.apply([noHosts], context);
+		expect(shows("@b/reader")).toBe("VALUE_SECOND");
+		rmSync(join(notes, "package.json"));
+		const built = await plugins.build(["@a/notes"], context);
+		expect(built.facets.map((facet) => [facet.plugin, facet.kind === "failed" ? facet.errors : []])).toEqual([
+			[
+				"@b/reader",
+				[expect.stringMatching(/polls\/kind\.ts:1:\d+: "@a\/notes\/kind": no plugin "@a\/notes" is loaded$/)],
+			],
+		]);
+		plugins.close();
+	});
+});
+
+describe("builds that overlap, discoveries during builds, replaced directories (ERNDL-1292 round 2, D122)", () => {
+	const reader = 'import { title } from "@a/polls/kind";\nexport default title;';
+	const readerOf = (name: string) => `import { title } from "${name}/kind";\nexport default title;`;
+	const title = (text: string) => `export const title = ${JSON.stringify(text)};`;
+	const noHosts: RolloutStep = { name: "workers", kinds: ["worker"], reload: async () => ({ hosts: [] }) };
+
+	/** The component over `roots` sharing `kind` (no first use), and what `@b/reader`'s current worker script shows. */
+	async function component2(roots: readonly string[]) {
+		await settleFileEvents();
+		const plugins = createPlugins(
+			{ roots, kinds: kindsOf(HOST_PACKAGES), shared: ["kind"], onError: () => {} },
+			context,
+		);
+		await settleFileEvents();
+		const shows = () => {
+			const built = plugins.current("worker")?.find(({ plugin }) => plugin.name === "@b/reader")?.built;
+			if (built === undefined) return undefined;
+			return built.kind === "script" ? /"(VALUE_\w+)"/.exec(built.source)?.[1] : built.errors.join("; ");
+		};
+		return { plugins, shows };
+	}
+
+	it("marks a first-use build whose package a discovery during it resolved elsewhere (a plugin appeared over npm)", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const dir = await writePlugin(
+			b,
+			"reader",
+			"@b/reader",
+			{ "worker.ts": reader },
+			{ dependencies: { "@a/polls": "1.0.0" } },
+		);
+		await writePackage(dir, "@a/polls", { "kind.js": 'exports.title = "VALUE_NPM";' });
+		const { plugins, shows } = await component2([a, b]);
+		holdRead(join(await realpath(dir), "worker.ts"));
+		try {
+			const loading = plugins.scripts("worker", context);
+			await reads.reached.promise;
+			await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_PLUGIN") });
+			await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+			const applying = plugins.apply([noHosts], context);
+			await vi.waitFor(() => expect(plugins.discovery.plugins.map(({ name }) => name)).toContain("@a/polls"));
+			reads.resume.resolve();
+			await Promise.all([loading, applying]);
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(plugins.state.value.dirty).toEqual(["@b/reader"]);
+		await plugins.apply([noHosts], context);
+		expect(shows()).toBe("VALUE_PLUGIN");
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("never lets a late first-use build replace the record of a newer build of the same facet", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const old = await writePlugin(a, "old", "@a/old", { "kind.ts": title("VALUE_OLD") });
+		const fresh = await writePlugin(a, "new", "@a/new", { "kind.ts": title("VALUE_NEW") });
+		const dir = await writePlugin(b, "reader", "@b/reader", { "worker.ts": readerOf("@a/old") });
+		const { plugins, shows } = await component2([a, b]);
+		const registered = Promise.withResolvers<void>();
+		const real = PluginWatcher.prototype.built;
+		const spy = vi.spyOn(PluginWatcher.prototype, "built").mockImplementation(function (
+			this: PluginWatcher,
+			built,
+			since,
+		) {
+			real.call(this, built, since);
+			if (built?.kind === "script" && built.resolved.some(({ name }) => name === "@a/new")) registered.resolve();
+		});
+		holdRead(join(await realpath(old), "kind.ts"));
+		try {
+			const loading = plugins.scripts("worker", context);
+			await reads.reached.promise;
+			await writeFile(join(dir, "worker.ts"), readerOf("@a/new"));
+			await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@b/reader"), { timeout: 5_000 });
+			const applying = plugins.apply([noHosts], context);
+			await registered.promise;
+			reads.resume.resolve();
+			await Promise.all([applying, loading]);
+		} finally {
+			reads.resume.resolve();
+			spy.mockRestore();
+		}
+		expect(shows()).toBe("VALUE_NEW");
+		expect(plugins.state.value.dirty).toEqual([]);
+		await writeFile(join(fresh, "kind.ts"), title("VALUE_NEWER"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toEqual(["@a/new", "@b/reader"]), { timeout: 5_000 });
+		await plugins.apply([noHosts], context);
+		expect(shows()).toBe("VALUE_NEWER");
+		plugins.close();
+	});
+
+	it("never lets a late build of a plugin discovery forgot record what it read", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_OLD") });
+		const dir = await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		const { plugins } = await component2([a, b]);
+		holdRead(join(await realpath(polls), "kind.ts"));
+		try {
+			const loading = plugins.scripts("worker", context);
+			await reads.reached.promise;
+			await rm(join(dir, "package.json"));
+			await vi.waitFor(() => expect(plugins.state.value.install).toContain("@b/reader"), { timeout: 5_000 });
+			const applying = plugins.apply([noHosts], context);
+			await vi.waitFor(() => expect(plugins.discovery.plugins.map(({ name }) => name)).not.toContain("@b/reader"));
+			reads.resume.resolve();
+			await Promise.all([loading, applying]);
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(plugins.current("worker")).toEqual([]);
+		await writeFile(join(polls, "kind.ts"), title("VALUE_NEW"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@a/polls"), { timeout: 5_000 });
+		await plugins.apply([noHosts], context);
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("gives a new reader's failed first build a retry mark: the plugin it lacked appears, the next apply builds it", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const { plugins, shows } = await component2([a, b]);
+		await plugins.scripts("worker", context);
+		await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+		await plugins.apply([noHosts], context);
+		expect(shows()).toBe('worker.ts:1:23: "@a/polls/kind": no plugin "@a/polls" is loaded');
+		expect(plugins.state.value.dirty).toEqual(["@b/reader"]);
+		await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_PLUGIN") });
+		await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+		await plugins.apply([noHosts], context);
+		expect(shows()).toBe("VALUE_PLUGIN");
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("never lets apply ship its build of a facet a worker's first use built anew meanwhile, nor leave it clean", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_FIRST") });
+		const dir = await writePlugin(b, "reader", "@b/reader", { "worker.ts": 'export default "unrelated";' });
+		const { plugins, shows } = await component2([a, b]);
+		const steps: readonly RolloutStep[] = [noHosts, { ...noHosts, name: "servers", kinds: ["server"] }];
+		// The server started; no worker yet, so no worker facet was built.
+		await plugins.scripts("server", context);
+		await writeFile(join(dir, "worker.ts"), reader);
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@b/reader"), { timeout: 5_000 });
+		holdRead(join(await realpath(polls), "kind.ts"));
+		try {
+			const applying = plugins.apply(steps, context);
+			await reads.reached.promise;
+			await writeFile(join(polls, "kind.ts"), title("VALUE_SECOND"));
+			await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@a/polls"), { timeout: 5_000 });
+			// The first worker: its build of the reader is newer than the apply's.
+			await plugins.scripts("worker", context);
+			expect(shows()).toBe("VALUE_SECOND");
+			reads.resume.resolve();
+			await applying;
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(shows()).toBe("VALUE_SECOND");
+		expect(plugins.state.value.dirty).toContain("@b/reader");
+		await plugins.apply(steps, context);
+		expect(shows()).toBe("VALUE_SECOND");
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("ships a plugin's facet a newer build left alone and leaves out the one it replaced, keeping the plugin dirty", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const dir = await writePlugin(b, "reader", "@b/reader", {
+			"server.ts": 'export default "VALUE_FIRST";',
+			"worker.ts": 'export default "VALUE_OLD";',
+		});
+		const { plugins } = await component2([a, b]);
+		const shipped: string[][] = [];
+		const steps: RolloutStep[] = ["server", "worker"].map((kind) => ({
+			name: kind,
+			kinds: [kind],
+			reload: async (built) => {
+				shipped.push(built.facets.map(({ facet }) => facet));
+				return { hosts: [] };
+			},
+		}));
+		const shows = (kind: string) => {
+			const built = plugins.current(kind)?.find(({ plugin }) => plugin.name === "@b/reader")?.built;
+			return built?.kind === "script" ? /"(VALUE_\w+)"/.exec(built.source)?.[1] : undefined;
+		};
+		await plugins.scripts("server", context);
+		await writeFile(join(dir, "server.ts"), 'export default "VALUE_NEW_SERVER";');
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@b/reader"), { timeout: 5_000 });
+		holdRead(join(await realpath(dir), "worker.ts"));
+		try {
+			const applying = plugins.apply(steps, context);
+			await reads.reached.promise;
+			await writeFile(join(dir, "worker.ts"), 'export default "VALUE_NEW_WORKER";');
+			// The first worker: its build of the reader's worker facet is newer than the apply's.
+			await plugins.scripts("worker", context);
+			reads.resume.resolve();
+			await applying;
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(shipped).toEqual([["server"], ["server"]]);
+		expect([shows("server"), shows("worker")]).toEqual(["VALUE_NEW_SERVER", "VALUE_NEW_WORKER"]);
+		expect(plugins.state.value.dirty).toEqual(["@b/reader"]);
+		await plugins.apply(steps, context);
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("gives a newly discovered plugin whose every facet a newer, unshipped build replaced a retry mark", async () => {
+		const a = await tempRoot();
+		const stage = await tempRoot();
+		const dir = await writePlugin(stage, "reader", "@b/reader", {
+			"server.ts": 'export default "VALUE_SERVER";',
+			"worker.ts": 'export default "VALUE_WORKER";',
+		});
+		const { plugins } = await component2([a]);
+		const shipped: string[][] = [];
+		const steps: RolloutStep[] = ["server", "worker"].map((kind) => ({
+			name: kind,
+			kinds: [kind],
+			reload: async (built) => {
+				shipped.push(built.facets.map(({ facet }) => facet));
+				return { hosts: [] };
+			},
+		}));
+		const shows = (kind: string) => {
+			const built = plugins.current(kind)?.find(({ plugin }) => plugin.name === "@b/reader")?.built;
+			return built?.kind === "script" ? /"(VALUE_\w+)"/.exec(built.source)?.[1] : undefined;
+		};
+		// Both sets exist: a new plugin's scripts reach them only through a rollout.
+		await plugins.scripts("server", context);
+		await plugins.scripts("worker", context);
+		await rename(dir, join(a, "reader"));
+		await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+		expect(plugins.state.value.dirty).toEqual([]);
+		holdRead(join(await realpath(a), "reader", "worker.ts"));
+		try {
+			const applying = plugins.apply(steps, context);
+			await reads.reached.promise;
+			// A newer build of both facets, never rolled out.
+			const newer = await plugins.build(["@b/reader"], context);
+			expect(newer.facets.map(({ kind }) => kind)).toEqual(["script", "script"]);
+			reads.resume.resolve();
+			await applying;
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(shipped).toEqual([[], []]);
+		expect(plugins.state.value.dirty).toEqual(["@b/reader"]);
+		await plugins.apply(steps, context);
+		expect([shows("server"), shows("worker")]).toEqual(["VALUE_SERVER", "VALUE_WORKER"]);
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("gives that retry mark also when a step stops the rollout after the facets were left out", async () => {
+		const a = await tempRoot();
+		const stage = await tempRoot();
+		const dir = await writePlugin(stage, "reader", "@b/reader", {
+			"server.ts": 'export default "VALUE_SERVER";',
+			"worker.ts": 'export default "VALUE_WORKER";',
+		});
+		const { plugins } = await component2([a]);
+		const shipped: string[][] = [];
+		const steps: RolloutStep[] = ["server", "worker"].map((kind) => ({
+			name: kind,
+			kinds: [kind],
+			reload: async (built) => {
+				shipped.push(built.facets.map(({ facet }) => facet));
+				return { hosts: [] };
+			},
+		}));
+		const shows = (kind: string) => {
+			const built = plugins.current(kind)?.find(({ plugin }) => plugin.name === "@b/reader")?.built;
+			return built?.kind === "script" ? /"(VALUE_\w+)"/.exec(built.source)?.[1] : undefined;
+		};
+		// Both sets exist: a new plugin's scripts reach them only through a rollout.
+		await plugins.scripts("server", context);
+		await plugins.scripts("worker", context);
+		await rename(dir, join(a, "reader"));
+		await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+		expect(plugins.state.value.dirty).toEqual([]);
+		holdRead(join(await realpath(a), "reader", "worker.ts"));
+		try {
+			const stopping: RolloutStep = {
+				...steps[1]!,
+				reload: async (built, ctx) => {
+					await steps[1]!.reload(built, ctx);
+					throw new Error("worker step unavailable");
+				},
+			};
+			const applying = plugins.apply([steps[0]!, stopping], context);
+			await reads.reached.promise;
+			// A newer build of both facets, never rolled out.
+			const newer = await plugins.build(["@b/reader"], context);
+			expect(newer.facets.map(({ kind }) => kind)).toEqual(["script", "script"]);
+			reads.resume.resolve();
+			expect((await applying).stopped?.step).toBe("worker");
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(shipped).toEqual([[], []]);
+		expect(plugins.state.value.dirty).toEqual(["@b/reader"]);
+		await plugins.apply(steps, context);
+		expect([shows("server"), shows("worker")]).toEqual(["VALUE_SERVER", "VALUE_WORKER"]);
+		expect(plugins.state.value.dirty).toEqual([]);
+		plugins.close();
+	});
+
+	it("retires the records and builds of a facet whose file went, keeping its plugin's other facets'", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_FIRST") });
+		const dir = await writePlugin(b, "reader", "@b/reader", {
+			"server.ts": 'export default "unrelated";',
+			"worker.ts": reader,
+		});
+		const { plugins } = await component2([a, b]);
+		const steps: readonly RolloutStep[] = [noHosts, { ...noHosts, name: "servers", kinds: ["server"] }];
+		holdRead(join(await realpath(polls), "kind.ts"));
+		try {
+			const loading = plugins.scripts("worker", context);
+			await reads.reached.promise;
+			await rm(join(dir, "worker.ts"));
+			await vi.waitFor(() => expect(plugins.state.value.set).toBe(true), { timeout: 5_000 });
+			const applying = plugins.apply(steps, context);
+			await vi.waitFor(() =>
+				expect(plugins.discovery.plugins.find(({ name }) => name === "@b/reader")?.facets.worker).toBeUndefined(),
+			);
+			reads.resume.resolve();
+			await Promise.all([loading, applying]);
+		} finally {
+			reads.resume.resolve();
+		}
+		expect(plugins.current("worker")).toEqual([]);
+		expect(plugins.state.value.dirty).toEqual([]);
+		// No discovered facet reads polls now: its next edit rebuilds nothing else.
+		await writeFile(join(polls, "kind.ts"), title("VALUE_SECOND"));
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@a/polls"), { timeout: 5_000 });
+		expect(plugins.state.value.dirty).toEqual(["@a/polls"]);
+		const built = await plugins.build(plugins.state.value.dirty, context);
+		expect(built.facets.map(({ plugin, facet }) => `${plugin}/${facet}`)).toEqual([]);
+		plugins.close();
+	});
+
+	it("rebuilds the readers of a plugin directory replaced in place (moved aside, another moved in)", async () => {
+		const a = await tempRoot();
+		const b = await tempRoot();
+		const stage = await tempRoot();
+		const polls = await writePlugin(a, "polls", "@a/polls", { "kind.ts": title("VALUE_FIRST") });
+		const next = await writePlugin(stage, "next", "@a/polls", { "kind.ts": title("VALUE_SECOND") });
+		await writePlugin(b, "reader", "@b/reader", { "worker.ts": reader });
+		const { plugins, shows } = await component2([a, b]);
+		await plugins.scripts("worker", context);
+		expect(shows()).toBe("VALUE_FIRST");
+		await rename(polls, join(stage, "old"));
+		await rename(next, polls);
+		await vi.waitFor(() => expect(plugins.state.value.dirty).toContain("@b/reader"), { timeout: 5_000 });
+		await plugins.apply([noHosts], context);
+		expect(shows()).toBe("VALUE_SECOND");
+		expect(plugins.state.value.dirty).toEqual([]);
 		plugins.close();
 	});
 });
