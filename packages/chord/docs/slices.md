@@ -136,18 +136,17 @@ slice spec's section citations are for orientation, not a reading limit (owner, 
   `host/follow.ts` (each attachment its own observer; a failed member retried with backoff; `follow_failed`;
   `chord.follow.attaches`), the `over` check (`followedOver`, also in staging); tests in `test/host/follow.test.ts`
   (the describes "over a changing source: …"); example 79.
-- **Shared entries across plugin roots** (built 2026-11-29, no slice of its own; decision "A plugin's shared entries are
-  imported from the plugin the app runs", ERNDL-1292): `PluginsOptions.shared`, `BuildOptions.shared` and
-  `TestPluginOptions.shared`; a bare `<package>/<entry>` of a shared entry resolved to the loaded plugin's file in any
-  root and inlined as a copy, from a plugin's own code or a copied entry (`build.ts`: `#sharedImport`, `#copiedImport`,
-  `#sharedEntry`, `sharedEntryFile`; every other plugin's file a `copied` place, the root rule in `#checkFile`); a
-  script's `probed` and `resolved`, watched (`PluginWatcher.built`, the readers a discovery made stale by `markReaders`,
-  changes during builds kept until each says what it used, a directory replaced in place dirtying what was used beneath
-  it); only the latest build started of a facet publishing (`Plugins` `#latest`, D122); a failed build dirty until an
-  apply ships a successful build, whatever the hosts reported (`PluginWatcher.built`); an apply never shipping a facet a
-  newer build replaced (`Plugins.apply`); builds and records retired per facet (`facetKeys`); overlapping plugins
-  refused (`discover.ts`, `PathOwners`); tests in `test/node/plugins/build.test.ts`, `plugins.test.ts`,
-  `watcher.test.ts`, `discover.test.ts`, `testing.test.ts`; example 81; `test/bench/plugins.ts` (shared imports).
+- **Builds staying current** (built 2026-11-29 with ERNDL-1292's shared entries, no slice of its own; the shared
+  entries removed again by ERNDL-1305, D149, decision "A plugin's shared entries are imported from the plugin the app
+  runs", reversed in part): changes during builds kept until each says what it used (`PluginWatcher.building`,
+  `built`), the readers of a removed plugin's directory marked and built (`markReaders`, also after a build made while
+  discovery changed), a directory replaced in place dirtying what was used beneath it; only the latest build started of
+  a facet publishing (`Plugins` `#latest`, D122); a failed build dirty until an apply ships a successful build, whatever
+  the hosts reported (`PluginWatcher.built`); an apply never shipping a facet a newer build replaced, its plugin given a
+  retry mark (`Plugins` `#rollout` through `#retryLeft`, `PluginWatcher.retry`); builds and records retired per facet
+  (`facetKey`, `facetKeys`); overlapping plugins refused (`discover.ts`, `PathOwners`); tests in
+  `test/node/plugins/plugins.test.ts`, `watcher.test.ts`, `discover.test.ts`, and `build.test.ts` (a bare import of
+  another loaded plugin refused without a dependency).
 - **A facade over named queries** (built 2026-11-29, no slice of its own; decision "A facade re-exposes a reference's
   named queries", ERNDL-1290, D115): a `queries` member implemented with a reference's (`QueriesImplementation`,
   `resolveQueries` and `ReferenceQueries.source` in `host/named-query.ts`), the member check of its listed queries'
@@ -222,6 +221,7 @@ pattern, no code. Decided cuts are noted where they apply.
 | 5 | grantable members and flags (`grantable`, `flags`, `GrantableName`), `allow({ granted })`, builders called only if granted, `forbidden` for a member not granted; variants removed | 15 |
 | 5 | `accepts` mappings at runtime (old consumers), keyed members per key, `contract_mismatch` | 7b |
 | 5 | event members (remote `events`, local `event(schema)`), `EventMember`/`EventSource`/`EventSubscription`, the member check for event members | events |
+| 5 | followed state members (`listOf(Row)`, `whileFollowed(schema)`, also `grantable(...)`), `VersionData.followed`, their node in the normal form, the list rule (a plain member reaches no followed source: a `self.list` value or a reference's followed member, at activation and staging) | ERNDL-1242 |
 | 6 | lifecycle, one object per identity, lifetime from kind and params (Q-A), factory, activation, ending | 1 |
 | 6 | failure causes, backoff per identity, dependency recovery (R18) | 2 |
 | 6 | `retryOn` | 8 (first independently living source: registries) |
@@ -261,6 +261,7 @@ pattern, no code. Decided cuts are noted where they apply.
 | 11 | lists over one named query (`self.list`: the rows through one end, one window per list followed by key, `more`, the end across a reload; pages until ERNDL-1177) | 14 |
 | 11 | a followed commit touches only the rows it changed: splices by key and binary search, the commit index's keys and the decoded rows by the splices, a frame of splice ops; one flat copy of the row arrays per list and commit (D61, D70) | 14 (ERNDL-1177) |
 | 11 | lists over several named queries merged into one | 14 (carry-over) |
+| 11 | demand: follower counts per source passed on through derives, reference members and readers' arguments; the object follows its plain members and the readers no followed member alone reads; readers armed after activation resume or pause a microtask after their followers changed; a paused list has no window (D3); `openWhenValued`; availability as part of a source's state (`none`, a first failure told); object-level demand (holders' follows and older versions' plain members, followed by whichever attempt runs); the owner's own `self.query` pausing; an admission following its decision; nothing for a version without followed members | ERNDL-1242 |
 | 11 | the commit index: a commit skip-tests only the reads its writes can concern (buckets by equality, kept keys) | 15 |
 | 3 | why a link closed (`chord.links.closed { reason }`), a heartbeat close reported (`link_closed`); a stall leaves no holder live and old | 15 |
 | 11 | a reference's named queries made on first use | 15 |
@@ -285,6 +286,7 @@ pattern, no code. Decided cuts are noted where they apply.
 | 20 | flows kept by their owner, the `steps` helper, the Questions service | doc (5); deferred decisions #9, #11 |
 | 21 | `host.reload`: staging, atomic commit, restarts with old work on old code, removal and re-serving | 7b, restart-only 2026-11-05 |
 | 21 | loading plugins (loader D), dev loop; the rollout across hosts is the app's (decision "Slice 7b's open points" (3)) | 7c |
+| 21, 23 | `PluginRuntime.runs`; a worker sends what it runs with `ready`, `reloaded`, `reload_failed`; the rollout decides at each worker's turn (a starting worker from its start message) and ships only a set it does not run; a start a rollout recovers loads that rollout's set, later rollouts ship to it once it started; the start timer covers the app's start hook; the crossing of reports and errors exported from `workers/child`; `test/bench/workers-rollout.ts` | after 15 (ERNDL-1296) |
 | 22 | message format, header schema, unknown ids, one message per commit per link, consumers apply ops, plugin errors | 3a |
 | 22 | relays, size limits per part, compression at the origin, adapted bindings get diffs | 4a (relays), 4b (limits, compression), 7b |
 | 22 | trace carriers (R5) | 9 |
@@ -299,6 +301,8 @@ pattern, no code. Decided cuts are noted where they apply.
 | 24 | Durable integration: `chord(fn, context)` (Q6), a `RegistryReader` over composed registries; the harness object and its model and env registries are p3's (base code, owner, 2026-10-27) | 8 (Chord parts), p3 |
 | 24 | `StoreStorage` | 6b |
 | 27 | versions table: contracts (L1 done), registries 8, documents 6, jobs 5, link protocol 3a | as listed |
+| 7, 22 | a reference's followed member (no value nor last value while unfollowed, no hydration), the consumer's follow counts per wire hold, `hold.follows` and the `follow` message with numbered follow sets, a `state` entry's `fresh` and a `bound` entry's `follows` echoing them (the fence), relays keeping the latest follows, `PROTOCOL_VERSION` 3 | ERNDL-1242 |
+| 27 | a member becoming followed or plain is an evolve edit (a plain version keeps it subscribed and demanded; its holders hydrate once it has a first outcome) | ERNDL-1242 |
 | 29 | telemetry spans, events, metrics, carriers | 9 (cost counters: every slice) |
 | 30 | cost guards per hop | every slice |
 
