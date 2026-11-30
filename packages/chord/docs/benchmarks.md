@@ -1900,3 +1900,140 @@ shapes (the bench builds main's message without `runs`), so this is a size, not 
 
 About 78 bytes per plugin on `ready` and `reloaded` (5.3x at 20 plugins), once per worker per start and reload, on the
 IPC channel only; a reply stays about 4 % of the request it answers. Nothing on the client links changes.
+
+## Ticks in remote contracts (2026-11-29; ERNDL-1304, D149, D153)
+
+What admission, binding and declaration cost with ticks (a decision's names read as closures of ticks, the granted set
+holding the ticks and the members they give, `bound` indexing ticks and given members) against main's grantable
+members and flags. Review round 4, one `heavy.sh bench` run (D84): main `ec4f8c0e3` (its `test/bench/*.ts` as they are
+there, granting member names and flags, plus main-API copies of the two benches this range adds and of `hot-paths.ts`'
+rebuild wait: flags where the branch has ticks of their own, grantable methods where it has ticks giving them, and
+where the branch lists `admin` main lists the 100 flags it stands for), branch `5b8a4fa1a` (`hot-paths.ts`' and
+`hold-heap.ts`' thing gives `add` through the tick `adder`, `history` through `historian`, `export` a tick of its own).
+Bench CPUs 0-7, Node 26.11.1, peak 1-minute load 5.5; `hot-paths.ts` and `admission-names.ts` three runs per tree, the
+trees alternating, the medians (each run's figures in `/tmp/rework/1304/r4/bench/ab.log`); the rest one run per tree.
+
+| Bench | Case | main | branch |
+| --- | --- | --- | --- |
+| hot-paths (170 objects over a link) | hold and release | 40.4 µs (40.1-41.6), 49.6-49.9 KiB | 36.3 µs (36.2-39.7), 49.6-50.1 KiB |
+| hot-paths | re-read, the same decision | 0.7 µs (0.7-0.9), 0.6-0.7 KiB | 0.7 µs (0.6-1.1), 0.7 KiB |
+| hot-paths | rebuild, another grant | 21.4 µs (19.3-21.7), 32.3-32.4 KiB | 22.1 µs (18.2-22.7), 32.7-32.8 KiB |
+| admission-names (100 objects, one host) | 43 ticks (main: flags), re-read of the same 31 names | 0.73 µs (0.72-1.05) | 0.91 µs (0.76-0.98) |
+| admission-names | 43 ticks, 31 names, one changed (all rebuilt) | 19.74 µs (18.64-20.25) | 18.37 µs (17.14-19.24) |
+| admission-names | 4,096 ticks, a name never granted before (all rebuilt) | 16.46 µs (15.43-16.54) | 15.54 µs (15.19-15.60) |
+| admission-names | 100 ticks, everything re-read (branch: `admin` giving the other 99; main: the 100 flags) | 4.01 µs (3.99-5.23) | 0.41 µs (0.40-0.50) |
+| admission-names | 100 ticks, everything and one alternating (all rebuilt) | 28.24 µs (27.90-36.15) | 21.11 µs (19.63-22.09) |
+| hold-heap | a remote object held over a link, no admission: server, client | 2.34, 2.58 KiB | 2.35, 2.58 KiB |
+| hold-heap | the same, a constant admission granting two names (branch: a tick and a tick of its own) | 3.18, 3.00 KiB | 3.20, 3.00 KiB |
+| hold-heap | the same, its admission a derive over one reference | 6.81, 3.00 KiB | 6.83, 3.00 KiB |
+| state-binding | same host / over a link: get and release | 5.05 / 5.66 µs, 2,624 / 3,583 B | 5.15 / 5.82 µs, 2,602 / 3,649 B |
+| state-binding | over a link: rebound (loading, bound) | 4.14 µs, 6,901 B | 4.24 µs, 6,903 B |
+| contract-declare (cold) | declare: 40 methods, 20 ticks (main: 40 grantable methods, 20 flags) | 89.9 µs, 22.7 KiB kept | 107.9 µs, 29.1 KiB kept |
+| contract-declare (cold) | ten versions on it (branch: a rename, a moved method and a new tick each; main: a changed result and a new method each) | 404 µs, 66.6 KiB kept | 533 µs, 130.6 KiB kept |
+
+- **Admission is unchanged in time** where the branch lists what main listed (43 and 4,096 ticks of their own): a
+  decision reads its listed ticks as an OR of precomputed closure masks up to 60 ticks (an equal re-read compares two
+  numbers), and above 60 compares the listed names, sorted and once each, as main compared them. The 43-tick re-read
+  differs by noise across runs: the branch's median is above main's here (0.91 vs 0.73 µs) and was below it in round 2
+  (0.99 vs 1.06), on the same bit path. Where a tick gives many (`admin` giving 99), the branch lists one name where
+  main listed 100: an equal re-read sorts one name (0.41 vs 4.01 µs); only another listing expands closures, and the
+  same names with other admission data keep the last granted set (rounds 3 and 4).
+- **Held memory is equal** (hold-heap within 0.02 KiB). The rebuild allocates 32.7-32.8 against 32.3-32.4 KiB per
+  object (+0.3-0.4 KiB) in the valid timed runs (peak 1-minute load 5.5), both trees now waiting alike (the server's
+  rebuild count, then one shared predicate: round 4, as the polling had waited on different set sizes); the time is
+  equal and nothing of it is held (accepted, D204). By the code, a rebuild over the link allocates more where the
+  granted set holds the tick besides its members: one more index in the `bound` the provider writes, in the list the
+  consumer decodes and in the names it maps them to, and one more field in a decision (`listed`), some 50-100 B per
+  object; the rest is not attributed (no valid listing of the allocations was taken: an attribution run after this
+  bench exceeded heavy.sh's load limit and is not evidence).
+- **The wire:** a `bound` of that grant carries three indexes instead of two (`add`, `adder`, `export` in the version's
+  sorted grants): one more byte in the binary codec. An older consumer's names (`grantedAt`) are read once per version
+  and grant and kept weakly by the history's images; a binding of the current version takes the granted set as it is.
+- `state-binding` has no admission; single runs.
+- **Declaration is cold, once per load** (`contract-declare.ts`): 18 µs and 6.4 KiB more per contract of 20 ticks than
+  main's flags (each tick's closure and the members it gives, the version's tick names and grants, the history's record
+  of which members ticks give). Ten versions of tick edits take 533 µs and keep 10.2 KiB per added version (main's
+  column does other work, a member edit per version, 4.4 KiB, and is there for scale): each version keeps its ticks
+  with their closures and its step (the previous version's ticks mapped to its own); an older version's images are
+  composed only when a stored row or an older consumer asks for it (round 3: round 2 composed every older version's
+  images at every `evolve`, quadratic in the history's length, 762 µs and 13.2 KiB per added version).
+## A base change answers restart needed (2026-11-29; ERNDL-1294, D129, D130, D136, D154, D172, D179, D191, D207)
+
+
+## A base change answers restart needed (2026-11-29; ERNDL-1294, D129, D130, D136, D154, D172)
+An apply rebuilds no base: it answers the changed base files (`restartNeeded`); it first reads and hashes every file the
+watcher tracks (in 64 KiB steps, ended by a read of nothing or by a short read once the size `fstat` gave is in) and
+lists every tracked directory, so every save completed before it counts, without trusting a timestamp (D136, D172, D179;
+one hash per reader, contents read at most 8 at once, D154); a plugin's published files are encoded once and shared by
+the sets kept; the scan of the server's own code runs in the base child (`design.md` §21, §23; decision "A base change
+answers restart needed"). A = this change (`67f0b11e3`: every build discovering again, D191, each discovery call through
+the watcher's limiter, D207), B = origin/main
+`ec4f8c0e3`; the same `test/bench/surfaces.ts` on both sides (copied into a worktree of B; feature detection for the
+surface's signature and where `nodeBaseInputs` lives), alternating A and B over 4 rounds, each a process of its own with
+`--expose-gc --no-flush-bytecode`. A server host with the web surface over a root of 20 web plugins (each about 4 KB of
+script); the page base is example 56's page entry (React, react-dom, Chord's page), kept by using its `start`, its
+inputs recorded with `watchBase` (251 files outside `node_modules`, about 2.4 MiB; the 10 under `node_modules` are not
+recorded). The read-all rows record 1,000 and 3,000 base files (20 directories) on a component without plugins. The
+asset rows: one web plugin whose build read a 10 MiB WebAssembly file, no-op applies, and the longest gap of a
+setImmediate chain during each. The heap row: a watcher given one facet's build of 10,000 files, heap after a GC, the
+build's inputs kept alive (and flat strings, as esbuild's metafile gives them) as the plugins component keeps its latest
+build. Medians of the rounds (range in brackets). slayer, Node 24.4.1, source layout, through `heavy.sh bench` (CPUs
+0-7, peak 1-minute load 3.56).
+
+| Measurement | A | B |
+| --- | --- | --- |
+| apply, nothing changed (A: it reads every tracked path, discovers again, answers the base) | 9.07 ms (8.89-9.10) | 0.034 ms (0.034-0.035) |
+| apply after one web plugin's edit, cold | 11.07 ms (10.54-11.65) | 4.92 ms (4.89-5.00) |
+| apply after one web plugin's edit, warm | 10.18 ms (10.12-11.02) | 3.13 ms (3.11-3.29) |
+| apply after a page-base edit, cold (A: the files named) | 11.31 ms (10.76-12.29) | 0.064 ms (0.062-0.066) |
+| apply after a page-base edit, warm | 8.77 ms (8.53-9.10) | 0.044 ms (0.038-0.046) |
+| apply, nothing changed, 1,000 base files recorded | 18.31 ms (17.08-19.02) | 0.003 ms |
+| apply, nothing changed, 3,000 base files recorded | 62.90 ms (62.00-63.82) | 0.003 ms |
+| `changedBase` alone, 1,000 / 3,000 base files (A only) | 17.92 / 62.47 ms | — |
+| apply, nothing changed, a plugin's 10 MiB asset tracked | 7.35 ms (7.31-7.71) | 0.004 ms |
+| longest event-loop turn during that apply | 0.058 ms (0.055-0.078) | 0.000 ms |
+| heap kept per file of a facet's build (10,000 files) | 135 B (135-135) | 33 B |
+| heap kept per file once the facet is forgotten | 1 B | -1 B |
+| heap after a GC, after 1 / 10 / 50 plugin edits | 21.85 / 21.95 / 22.07 MiB | 21.46 / 21.76 / 21.95 MiB |
+| `arrayBuffers`, after 1 / 10 / 50 plugin edits | 1.16 / 1.31 / 1.32 MiB | 4.05 / 4.34 / 4.36 MiB |
+| scan of example 53's start script, cold | 285 ms (281-297) | 183 ms (181-191) |
+| scan, warm | 277 ms (276-278) | 160 ms (157-163) |
+| files the scan records | 311 | 307 |
+| server RSS growth after 1 scan (the kit's one per start) | 2.17 MiB (1.89-2.57) | 22.09 MiB (21.50-24.82) |
+| server RSS growth after 5 scans | 2.41 MiB | 23.58 MiB |
+| server heap growth after 5 scans, after a GC | 0.24 MiB | 0.63 MiB |
+
+- **Reading every tracked path** is what an apply now costs on top: each tracked file opened, checked, read and hashed
+  (SHA-256) in 64 KiB steps through the 8-descriptor limiter, each tracked directory listed: about 21 µs per file (1,000
+  files 18.3 ms, 3,000 files 62.9 ms, the pages cached; a small file is one read, its end the short read once its size
+  is in). A large file costs about 0.7 ms per MiB (the 10 MiB asset 7.2 ms) and never holds the event loop for its hash:
+  the longest turn during that apply was 0.06 ms (one whole-file hash of 10 MiB is about 5.5 ms in one turn). The no-op
+  apply with the page grows from 0.034 to 9.07 ms (251 base files, the 20 plugins' files and directories, and their
+  discovery again, about 1.5 ms of it); the apply after a plugin edit by about 7 ms. It buys the rule that an apply sees
+  every save completed before it, whatever events arrived and whatever the file system's timestamps say (D172: the stat
+  sweep that came first cost about 3.8 µs per path but trusted timestamps, and four review rounds found bugs in that
+  logic; rejected too, waiting one poll phase, exact on Linux only and blind to lost events). An apply is a person's or
+  an agent's action that already builds (3 to 100 ms per plugin), not a hot path. Nothing under `node_modules` or `.git`
+  is read: a build's files there, base paths given there and those directories in a tree are never tracked (a dependency
+  changes by an install). Memory: about 100 B per tracked file a build used (135 B against main's 33 B for the facet's
+  record alone: one entry with its reader and hash, the path and hash strings shared with the build), released with the
+  facet (1 B: back to where it was).
+- **Discovery at every build** (D191): a build (an apply's, a reload's) runs discovery again in full but over
+  installed roots and takes its result, instead of tracking what discovery read. Measured once through `heavy.sh
+  bench` (`/tmp/rework/1294/work/design-b/measure.ts`, today's `discoverPlugins`, 41 warm runs, peak load 3.18): p3's
+  plugin root (19 plugins) 1.94 ms (1.78-3.09), p2's built-in root (48 plugins) 4.24 ms (4.07-5.23), a root of 100
+  directory plugins 7.96 ms (7.62-9.09); a first discovery 5.2 to 9.0 ms; comparing two results by value 0.01 to
+  0.07 ms. The apply rows above include it for the bench's 20 plugins (about 1.5 ms of the no-op apply). Each of its
+  calls takes a descriptor of the watcher's limiter (D207: the sweep's rules for discovery, ending at the close): the
+  no-op apply with the page is 9.07 ms against round 9's 9.09 ms without the limiter, so the admission costs nothing
+  measurable (one promise per call, the discovery's calls sequential).
+- **Published sets:** each set B kept encoded every plugin's script, stylesheet and the combined file again; A encodes
+  a plugin's files once and shares them across the four kept sets, so `arrayBuffers` holds about 3 MiB less for 20
+  plugins (it scales with the plugins times the sets kept).
+- **The scan** runs in the base child because it must end at the close (ERNDL-1243 round 2, must 3; D130): a scan in
+  the server's process cannot be interrupted while a read is blocked. It also keeps about 20 MiB of resident memory out
+  of the server for its life (the kit scans once per start: the one-scan row). It costs about 100-120 ms more in the
+  source layout (a Node process starting and type-stripping Chord's scan code; an installed app's child loads built
+  files), once per start, after the bases are built, off every request's path (`app.baseWatched`). A scans four more
+  files (`node-base.ts`, `base-process.ts`, `fingerprints.ts` and `content-reads.ts`, Chord's own, now in the start
+  script's graph).
