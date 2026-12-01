@@ -15,7 +15,7 @@ import {
 import { NO_GRANTS } from "../../src/contracts/internal.ts";
 import { defineState } from "../../src/documents/index.ts";
 import { allow, createHost, defineFacet } from "../../src/host/index.ts";
-import { checkImplementation } from "../../src/host/members.ts";
+import { checkImplementation, grantedImplementation } from "../../src/host/members.ts";
 import { constant } from "../../src/state/index.ts";
 import { expectCollected, linked, loaded, rejection, Server, Session } from "../support.ts";
 
@@ -79,6 +79,28 @@ describe("a provider typed by its contract's ticks binds (D183)", () => {
 	});
 });
 
+describe("what a remote factory's return exposes for a grant (grantedImplementation)", () => {
+	const Labeled = remote("app.labeled", {
+		version: 1,
+		params: {},
+		hostAddress: () => Server(),
+		methods: { toString: method(undefined, str()) },
+		ticks: { format: { gives: ["toString"] } },
+	});
+
+	it("has none of Object.prototype's members: one not granted reads undefined, also named toString", () => {
+		const fields = grantedImplementation(Labeled, { toString: async () => "label" }, NO_GRANTS);
+		expect(Object.hasOwn(fields as object, "toString")).toBe(false);
+		expect((fields as { readonly toString?: unknown }).toString).toBeUndefined();
+		const granted = grantedImplementation(
+			Labeled,
+			{ toString: async () => "label" },
+			new Set(["format", "toString"]),
+		);
+		expect(typeof (granted as { readonly toString?: unknown }).toString).toBe("function");
+	});
+});
+
 describe("a checked implementation's methods and state members (hot-path pass)", () => {
 	const Pair = local("app.pair", {
 		version: 1,
@@ -93,7 +115,7 @@ describe("a checked implementation's methods and state members (hot-path pass)",
 	});
 
 	it("are maps in the contract's order: get, has, size, keys, values, entries, forEach", () => {
-		const { state, methods } = checkImplementation(Pair, implementation(), undefined, [], NO_GRANTS);
+		const { state, methods } = checkImplementation(Pair, implementation(), undefined, [], undefined, NO_GRANTS);
 		expect([state.size, [...state.keys()], state.has("a"), state.has("go"), state.get("x")]).toEqual([
 			2,
 			["b", "a"],
@@ -116,7 +138,7 @@ describe("a checked implementation's methods and state members (hot-path pass)",
 		const refs = (() => {
 			const Short = local("app.short", { version: 1, params: {}, members: { a: int(), go: method() } });
 			const make = () =>
-				checkImplementation(Short, { a: constant(1), go: async () => null }, undefined, [], NO_GRANTS);
+				checkImplementation(Short, { a: constant(1), go: async () => null }, undefined, [], undefined, NO_GRANTS);
 			const [first, second] = [make(), make()];
 			expect([[...first.methods.keys()], [...second.state.keys()]]).toEqual([["go"], ["a"]]);
 			return [new WeakRef(Short), new WeakRef(first.state)];
