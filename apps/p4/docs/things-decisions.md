@@ -1,6 +1,6 @@
 # Things, workspaces and access: decisions
 
-The decisions behind the target API (`target-api.md`), items 1 to 182, newest
+The decisions behind the target API (`target-api.md`), items 1 to 183, newest
 last, with who decided and why. Later items win over earlier ones; `target-api.md` states the result and wins where an
 old item differs. Items marked RECOMMENDED or "main session, reversible" were decided without Mario and stand unless he
 overturns them. References to review notes and scratch files of the time are kept as names only; those files are not in
@@ -745,7 +745,8 @@ problem and recommendation.
      (leaf, create input, view, what they make). `leaf` stays (no `holds`).
 152. DECIDED (Mario): the session's conversation part is the agent thing (`harness.agent`): one per session, made by the
      session type, holding the session's agents (main and subagents); ticks Read, Send, Stop, Model & location, Archive.
-     Reverses decision 76. The session's worker is the agent thing's host.
+     Reverses decision 76. The session's worker is the agent thing's host. (The Archive tick goes: archived is a
+     workspace's, 183.)
 153. DECIDED (Mario): a workspace type makes its seed things in code after its commit (`made`, retried until done);
      `fixed: true` on that create makes a thing that can't be unlinked and goes with its workspace; one fixed thing per
      kind per workspace. No declarative seeds, no `parts`, no `bound`.
@@ -1216,11 +1217,15 @@ problem and recommendation.
      new table for a contributor that shows nothing new (a family member it refuses, the same hook object again). A run
      let through records it in its state (`passed`), so its rerun after a reload of the things plugin doesn't wait
      again. The shared pieces are `jobs.ts`'s (`chainOnRestartLimit`, the finish of every job; `passCrashGate`;
-     `retrying`; `untilRegistrationChange`, `untilAnyRegistrationChange`, `untilRegistered`). Rejected: hand-made
-     runners (a table, a map of what runs, a backoff loop and a re-read at every start and hooks change), whose routine
-     kept a store attempt serving through a reload; restarting a chained run at once (a crash loop); a persisted
-     identity of code (no object can read one); comparing a kind's registry entry (another kind's reload would release
-     its crashed run).
+     `retrying`; `untilRegistrationChange`, `untilAnyRegistrationChange`, `untilRegistered`), and the pending makes use
+     them too: a make's `made` is the job `things.made` (`rerun`, started in the make's commit, waiting for hooks that
+     read the thing's declaration and for code that reads its stored input, aborted by the thing's removal), and a make
+     between its first write and its commit is `things.making` (`abandon`: its finish starts `things.retire` in its own
+     transaction for every part with a `making` hook unless the thing committed); the table `things.pending-makes`
+     goes. Rejected: hand-made runners (a table, a map of what runs, a backoff loop and a re-read at every start and
+     hooks change), whose routine kept a store attempt serving through a reload; restarting a chained run at once (a
+     crash loop); a persisted identity of code (no object can read one); comparing a kind's registry entry (another
+     kind's reload would release its crashed run).
 182. DECIDED (Mario, 2026-12-01, by voice; built in T1's polish): **a person's or an agent's acts by hand are no one's
      to take back, and a source's persons stay only for what others gave them.** `Source` gains `{ kind: "manual" }`: a
      put-in, a member added or a group made by a person or a session's agent records it (as ERNDL-1247's cells set by
@@ -1236,3 +1241,42 @@ problem and recommendation.
      removal needs it). Why: a share's guest who wrote one note became a permanent person with a live sign-in; and
      removing Mario's wife must not drop the kids she put into Family. Rejected: the acting person as the rows' source
      (their own removal or a cleanup by it would take back what they did for others).
+183. DECIDED (main session with Mario's direction on archiving, 2026-11-30 to 2026-12-01; built in ERNDL-1246): **the
+     workspace family's makes, moving and archiving.**
+     - **`makes` is computed in the access index,** on the caller's own answer for a workspace, from the Make rows and
+       one make catalog per generation of the kinds and family members (installed in the index's queue like kinds; the
+       views are asked again only when what the catalog says changed, field by field). `familyMembers` is `"all"` when
+       every installed member of the kind is offered (a `defineThing` kind always), else the sorted list. The internal
+       tick `make` (giving `makeThing`) is granted while `makes` offers anything. The agents' ceiling of 168 lives there
+       too. Rejected: the answer carrying raw Make rows for the admission and the object each to derive `makes` (two
+       computations per change).
+     - **A make is checked twice:** for a caller over the wire, `makes` offers the pair before anything is written or
+       prepared, and again in the commit; for every caller, the commit checks the kind's hooks and the family member's
+       registration are the ones the make started with (a reload, uninstall or reinstall of their plugin refuses it;
+       another plugin's reload doesn't: compared by the contributions), the parent and every workspace above it stand,
+       and the tree's structural rules (a leaf holds no workspaces, `madeIn`, `things.pi` never made, one `stacking:
+       "nearest"` thing per workspace). `makers` and Make ticks bind wire callers only; the structural rules bind server
+       code too.
+     - **Cleanup after `making`:** a throw or a refused commit runs the `deleted` of the parts whose `making` started
+       (as before); a crash or a stop of the store during `making` runs the `deleted` of every part with a `making`
+       hook, which is safe to repeat. Rejected: a write per part before each `making`, on every make. The two phases are
+       the jobs `things.making` and `things.made` (181), each started only when a part has the hook, so a plain
+       workspace starts none.
+     - **A pending make's stored input meets new code as stored:** `made` runs only on code whose `resolved` (else
+       `input`) accepts it; otherwise it waits, reported, for code that can. No input adapter: an upgrade keeps
+       `resolved` accepting what pending makes stored. A member that declares `resolved` and gets no input from `making`
+       is refused unless the input fits it.
+     - **Archived is a workspace property** (amending 152's tick list: the agent thing's Archive tick goes): the
+       workspace's own mark in its line, set by `archiveThing` on the parent behind Link, coming down as `above` (never
+       naming the marked workspace), deciding no access; lists fold by the own mark only, with no count.
+       `info.archived.by` is the stored `Source` of who archived it, named under the people rules where drawn; like
+       `madeBy` it is history (`actorOfPrincipal`: the person or the agent, not 182's `manual`). `Things.archivedOf`
+       reads two keyed sets and has no bound of its own (server code only; a wire caller is bounded at its own method).
+       Rejected: a tick on the workspace itself; a per-row mark from the session family member.
+     - **`moveThing`** is one commit on the destination's `Workspace`: Link at both ends, the caller let in on the thing
+       at `from`, the thing not hidden on the way when `from` is above (a sideways move has no way down to hide it on),
+       not linked here already, the nearest-stacking rule; a workspace is never moved (79). Rejected: refusing sideways
+       moves.
+     - **`session.make`** is `makeAsAgent` over the session's `Workspace` held as its worker, answering once the
+       published held list has the new thing; `HarnessSession.makes` and `make`, and notes' `notes_create` built on
+       them, come with the holding (ERNDL-1250), which publishes them.

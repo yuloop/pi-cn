@@ -32,7 +32,9 @@ SDK and Node's HTTP client.
 What keeps it there (do not undo): each process has a bundle of its own (a worker loads none of the server's code);
 the provider SDKs are bundled and load per provider on first use; the worker's V8 flags (`WORKER_V8_FLAGS` in
 `apps/p4/src/install.ts`: `--liftoff-only`, `--optimize-for-size`, `--max-semi-space-size=4`,
-`--gc-memory-reducer-start-delay-ms=8000`, `--managed-zone-memory`); the compile cache flushed after a worker starts.
+`--gc-memory-reducer-start-delay-ms=8000`, `--managed-zone-memory`, `--expose-gc`); the compile cache flushed after a
+worker starts; images prepared on the worker's own thread with pi-images, whose instance is dropped a second after a
+burst of images and collected then (`gc()`), not at V8's next collection.
 
 ## Other numbers
 
@@ -200,18 +202,28 @@ the harness, the coding tools and a subagent tool: never compare the two.
   | peak in the answer and until settled after it; after the answer | 33.7; 34.2 / 30.8; 31.3 | – / 28.6 |
   | peak in the burst and until settled after it; after the burst | 42.3; 44.4 / 34.1; 35.0 | 41.4 / 33.8 |
   | after the burst: V8 heap resident, live; glibc's arena; native (USS less V8's resident heap) | 20.8, 18.4; 7.9; 13.6 | – |
-  | peak while one 3000x2000 PNG is prepared (Photon's thread starts); after its thread exited | 170.1; 170.9 / 43.5; 44.2 | – |
-  | a bare Node process with the worker's flags; with Durable's image processor made | 8.0; 9.3 | – |
+  | peak while a 3000x2000 PNG is prepared; settled after it | 43.0; 43.6 / 34.9; 35.5 | – |
+  | peak while a 4000x3000 PNG is prepared; settled after it | 44.6; 45.2 / 34.8; 35.6 | – |
+  | peak in five 4000x3000 PNGs 35 s apart; settled after the last | 44.5; 45.1 / 35.3; 35.9 | – |
+  | a bare Node process with the worker's flags; with Durable's image processor made | 8.0; 9.2 | – |
   | a grant change of 1 of 10 kinds applied (p4, p3) | 0.01 ms, 0.01 ms (n 999) | – |
   | heap one installed part keeps (p4, p3) | 1,753, 1,644 bytes | – |
 
   The harness's own idle share is 0.9 MiB (17.8 against 16.9 without the plugin: its script, Durable opened on the
-  store, the registry, the root conversation); the memory test's phases stay within the budget (worst worker 44.4
-  MiB). An image's preparation exceeds it while Photon's thread lives (about 30 s after the last image); the worker
-  switches to a smaller image library with [ERNDL-1340 pi-images: a small wasm image library, offered by Durable beside
-  Photon](https://linear.app/earendil/issue/ERNDL-1340). From source (as `bench:compare` runs the bench) the
-  same workers read near twice these: 34.9 idle, 55.7 at the burst's peak (3 workers, a quick run), which is why the
-  budget is declared in a release run only.
+  store, the registry, the root conversation); the memory test's phases stay within the budget (worst worker 44.4 MiB).
+  The image rows (2026-12-01, two runs of the same release, the first given) measure the worker's processor, Durable's
+  pi-images on the worker's thread ([ERNDL-1340 pi-images: a small wasm image library, offered by Durable beside
+  Photon](https://linear.app/earendil/issue/ERNDL-1340)), on grey PNGs the bench plugin makes before the image rows: the
+  worker settles back within about 1 MiB of where it was after the burst (34.1), after one image and after five, so dead
+  instances do not pile up. That takes the collection after each burst: an idle worker's V8 may not run one for a long
+  time; without it the worker settled about 9 MiB higher in this bench (43 to 44 MiB), and a standalone run of five
+  images held two dead instances at once. An image's peak, about 10 MiB over the after-burst level, is inside its tool
+  call; the budget is for settled memory, and a larger image may pass it for the fraction of a second it is prepared.
+  With Photon in its thread (main before this change, the same bench), one 3000x2000 PNG peaked at 170.3 MiB, stayed at
+  168.4 while the thread lived (30 s after the last image) and settled at 40.3 after it exited; a process with the
+  processor made read 11.1 MiB against 9.2. From source (as `bench:compare` runs the bench) the same workers read near
+  twice these: 34.9 idle, 55.7 at the burst's peak (3 workers, a quick run), which is why the budget is declared in a
+  release run only.
 - **T1's polish** (ERNDL-1244: the store's runners as Chord persisted jobs, sign-ins read by key, no per-admission
   decision cache; the same bench, the main before it against the polish, 5 rounds alternated in one `heavy.sh bench`,
   peak load 2.9): a source's cleanup with 50 persons 1.77 against 1.74 ms (its "something left" reads changed, the time
@@ -224,6 +236,20 @@ the harness, the coding tools and a subagent tool: never compare the two.
   rebuilt once), the other member's 100 never are; without the cache their admissions each build a new decision, which
   Chord reads as equal (one comparison each, no rebuild), where the cache handed back the same object. About 36 µs per
   holder on a rare event (a member's plugin uninstalled); no hand-made cache for it.
+- **The workspace family on p4** (ERNDL-1246: makes, the make's two jobs, moving, archiving, `info.app`; the same bench
+  in the result format, its p4 side on the item's head, one `heavy.sh bench` run, peak load 3.9, medians of 20 runs, n
+  as printed): a new session (a test member with `agent: true` whose `made` makes one thing at S2) reaches its commit in
+  0.45 ms and its `made` done in 1.82 ms (the `things.made` job's record and state written in the make's commit, its run
+  after it); a plain workspace made by server code 0.49 ms (no job: no part has a hook). Archiving or restoring a team
+  with 400 sessions below, 100 `Workspace` holders below it: the commit 3.50 ms, the last holder's new `info.archived`
+  3.82 ms, no object built (archived decides no access). `Things.archivedOf` of all 2,000 sessions: 12.3 ms cold, 9.7 ms
+  warm (two keyed reads). The own answer (`makes`, `archived`, `app`) per call under 0.01 ms at depths 1 to 4 (one walk
+  up the stored path, in memory). A workspace member installed or removed with those 100 holders offered it: the last
+  holder's `makes` after 5.05 ms, 189 views asked once (the make catalog differs), no object built. T1's rows on the
+  same run: heap per held thing 15.70 KiB (0.76 KiB over Chord's own), a root change to the last of 100 agent holders
+  14.6 ms, a removal's first commit 0.90 ms, a source's cleanup 1.75 ms; a family member uninstalled with 100 holders of
+  its thing 10.0 ms to its last holder (8.06 in T1's polish run above: the index now also builds the make catalog again
+  and asks the views where it differs).
 - **Bytes on the wire:** none measured per action yet. A UI package sets a budget for its common actions (opening a
   session, switching conversations, a streamed answer) and measures it with `chord.link.bytes`. The page bundle starts
   at about 140 KB gzipped for Chord's web client alone.
