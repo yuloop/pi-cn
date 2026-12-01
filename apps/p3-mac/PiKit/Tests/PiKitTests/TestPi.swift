@@ -1,9 +1,10 @@
 // A stand-in Pi for the model's tests: the command channel (a HeldSocket answering a running Pi and a fresh owner link
 // on its port, which uses up the one before) and a server on 127.0.0.1. It takes the owner link's post as p3 does (a
 // sign-in cookie for the current token, named per Pi as p3's `p3-<id>`, a 403 for any other) and answers every other
-// request with an empty document, as a p3 whose page has not rendered yet would look to the app, recording the sign-in
-// cookies it came with, its own and any other Pi's. Its answers can be held back (`hold`) to keep a navigation
-// provisional.
+// request with an empty document, as a p3 whose page has not rendered yet would look to the app (`/early`: one whose
+// script says `ready` at once and to each `show`; `/cut`: the start of one, then the connection reset; `/stall`: the
+// start of one, never the rest), recording the sign-in cookies it came with, its own and any other Pi's. Its answers
+// can be held back (`hold`) to keep a navigation provisional.
 import Darwin
 import Foundation
 @testable import PiKit
@@ -16,6 +17,7 @@ final class TestPi: @unchecked Sendable {
 	private var serving = true
 	private var holding = false
 	private let links: Links
+	private let silent = Countdown()
 	private var pageRequests: [(path: String, cookies: [String: String])] = []
 	private let stopped = DispatchSemaphore(value: 0)
 
@@ -40,7 +42,10 @@ final class TestPi: @unchecked Sendable {
 		let running = #"{"kind":"running","pid":4242,"workers":[],"port":\#(port),"version":"0.0.1","startedAt":1}"#
 		let port = self.port
 		let links = self.links
+		let silent = self.silent
 		channel = try HeldSocket { request in
+			// Nil keeps the connection open, unanswered.
+			guard !silent.take() else { return nil }
 			guard request != #"{"kind":"status"}"# else { return running }
 			return #"{"kind":"answer","value":"http://127.0.0.1:\#(port)/_p3/owner#\#(links.next())"}"#
 		}
@@ -91,14 +96,52 @@ final class TestPi: @unchecked Sendable {
 			}
 			lock.withLock { pageRequests.append((path, cookies)) }
 			while lock.withLock({ holding && serving }) { usleep(10_000) }
-			let body = "<!doctype html><title>Pi</title><div id=root></div>"
+			if path == "/cut" || path == "/stall" {
+				start(client, reset: path == "/cut")
+				return
+			}
+			let body = path == "/early" ? Self.early : "<!doctype html><title>Pi</title><div id=root></div>"
 			response = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
 		}
 		_ = Array(response.utf8).withUnsafeBufferPointer { write(client, $0.baseAddress, $0.count) }
 	}
 
+	/// Answers with the start of a document, enough for it to commit, never the rest: after half a second it resets the
+	/// connection (`reset`), or it waits until the client closes it or the server stops.
+	private func start(_ client: Int32, reset: Bool) {
+		let start = "<!doctype html><title>Pi</title><div id=root></div>" + String(repeating: " ", count: 8192)
+		let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(start.utf8.count + 100_000)\r\n\r\n"
+		_ = Array((head + start).utf8).withUnsafeBufferPointer { write(client, $0.baseAddress, $0.count) }
+		guard reset else {
+			var byte: UInt8 = 0
+			while isServing {
+				var entry = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
+				if poll(&entry, 1, 20) > 0, read(client, &byte, 1) <= 0 { return }
+			}
+			return
+		}
+		usleep(500_000)
+		var linger = linger(l_onoff: 1, l_linger: 0)
+		setsockopt(client, SOL_SOCKET, SO_LINGER, &linger, socklen_t(MemoryLayout<linger>.size))
+	}
+
 	/// The name of this Pi's sign-in cookie.
 	var cookieName: String { "p3-pi\(port)" }
+
+	/// A page whose script says `hello` and `ready` with the number of its first values as its document starts, maybe
+	/// before the app has taken the commit, and answers each `show` with `ready` and its number. It keeps the number it
+	/// started with in `window.started`.
+	private static let early = """
+		<!doctype html><title>Pi</title><div id=root></div><script>
+		window.started = window.piHost.sequence;
+		const send = (message) => window.webkit.messageHandlers.piHost.postMessage(message);
+		send({ kind: "hello", version: 1 });
+		send({ kind: "ready", version: 1, sequence: window.piHost.sequence });
+		addEventListener("pi-host", (event) => {
+			if (event.detail.kind === "show") send({ kind: "ready", version: 1, sequence: event.detail.sequence });
+		});
+		</script>
+		"""
 
 	/// The page's origin.
 	var origin: URL { URL(string: "http://127.0.0.1:\(port)")! }
@@ -129,6 +172,11 @@ final class TestPi: @unchecked Sendable {
 
 	/// The pages requested so far, each with the sign-in cookies it came with, by name.
 	var pages: [(path: String, cookies: [String: String])] { lock.withLock { pageRequests } }
+
+	/// Leaves the next request on the command channel unanswered, the connection open: the client waits out its timeout.
+	func silenceNextChannelRequest() {
+		silent.add()
+	}
 
 	/// Uses up the next owner link right after handing it out, as another `p3` asking for one would.
 	func useUpNextLink() {
@@ -208,4 +256,24 @@ private final class Links: @unchecked Sendable {
 
 	/// The tokens redeemed, in order.
 	var redeemedTokens: [String] { lock.withLock { redeemed } }
+}
+
+/// How many of the next requests to leave unanswered.
+private final class Countdown: @unchecked Sendable {
+	private let lock = NSLock()
+	private var left = 0
+
+	/// One more to leave unanswered.
+	func add() {
+		lock.withLock { left += 1 }
+	}
+
+	/// Whether to leave this one unanswered, counting it.
+	func take() -> Bool {
+		lock.withLock {
+			guard left > 0 else { return false }
+			left -= 1
+			return true
+		}
+	}
 }

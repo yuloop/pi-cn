@@ -1,14 +1,16 @@
 // The window as a person uses it, on the stand-in Pi (PiApp.cs drives it). The page loads through the channel and the
-// cover goes once it rendered; the values the page shows are those the app measured: the titlebar area from the leading
+// cover goes once it is ready; the values the page shows are those the app measured: the titlebar area from the leading
 // edge to the caption buttons less the gap, the top inset the bar's height, the caption buttons the `window-controls`
 // region. The page's top bar controls, the one at its trailing end too, stay clear of the caption buttons. Windows' hit
 // test answers caption on the empty bar, client on the page's controls and the content, and minimize, maximize (Snap
 // Layouts) and close on the caption buttons. A click on a page control reaches the page; a drag on the empty bar moves
 // the window, one from a control does not (the control got the press). The values and the caption follow a resize (also
-// of the height alone), maximized and back, minimized and back, and full screen (F11, also with the page focused): the
-// whole top edge the page's, no caption buttons, no caption; F11 again, windowed as before. A frame inside the page
-// gets no `window.piHost`, and what it posts changes nothing. After the page's process ended the window signs in again
-// and shows a new document; after WebView2's browser process ended it makes a new web view and shows a new document.
+// of the height alone), maximized and back, minimized and back (the page answers none of these changes), and full
+// screen (F11, also with the page focused): the whole top edge the page's, no caption buttons, no caption; F11 again,
+// windowed as before. A frame inside the page gets no `window.piHost`, and what it posts changes nothing. A reloaded
+// document is shown again, with values numbered higher than the document before's. After the page's process ended the
+// window signs in again and shows a new document, its values numbered on (the web view stays); after WebView2's browser
+// process ended it makes a new web view and shows a new document.
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using FlaUI.Core.WindowsAPI;
@@ -66,8 +68,11 @@ public sealed class WindowTests
 	{
 		double buttons = app.CaptionButtonsLeft();
 		var three = app.Element("tab-three");
-		Assert.IsTrue(three.Right <= buttons - SafeAreas.Gap + 1, $"the bar's trailing control {three} reaches the caption buttons at {buttons}");
-		Assert.IsTrue(three.Right >= buttons - SafeAreas.Gap - 24, $"the bar's trailing control {three} is not at the bar's end");
+		Assert.IsTrue(
+			three.Right <= buttons - SafeAreas.Gap + 1,
+			$"the bar's trailing control {three} reaches the caption buttons at {buttons}");
+		Assert.IsTrue(
+			three.Right >= buttons - SafeAreas.Gap - 24, $"the bar's trailing control {three} is not at the bar's end");
 		foreach (var id in new[] { "tab-one", "tab-two", "tab-three" })
 			Assert.IsTrue(app.Element(id).Bottom <= Bar, $"{id} is in the bar's row");
 	}
@@ -109,6 +114,9 @@ public sealed class WindowTests
 	public void TheValuesAndTheCaptionFollowAResizeAMaximizeAndAMinimize()
 	{
 		var before = app.Bounds;
+		// The answer that showed the page, numbered as its values: UI Automation may still read an earlier one, or none
+		// (Opus, Astra, Fable, review of the envelope).
+		string answered = app.ValueUntil("answers", value => value.EndsWith($", last {app.Value("sequence")}"));
 		int narrower = before.Width - (int)(200 * app.Scale);
 		app.Resize(narrower, before.Height);
 		PiApp.Until(() => "the window narrower", () => app.Bounds.Width == narrower);
@@ -134,6 +142,8 @@ public sealed class WindowTests
 		PiApp.Until(() => "the window back", () => !app.Minimized);
 		AssertControlsAreClient();
 		Assert.AreEqual("caption", app.HitTest(4, Bar / 2));
+		// The page answers a show only: no change was (Fable, review of show).
+		Assert.AreEqual(answered, app.Value("answers"));
 	}
 
 	[TestMethod]
@@ -142,7 +152,8 @@ public sealed class WindowTests
 		// The page has the keyboard: F11 still reaches the window.
 		app.Click(app.Element("tab-one"));
 		app.Press(VirtualKeyShort.F11);
-		app.ValueUntil("titlebar-area", value => Numbers(value)[3] == 0 && Math.Abs(Numbers(value)[2] - app.ClientWidth) <= 1);
+		app.ValueUntil(
+			"titlebar-area", value => Numbers(value)[3] == 0 && Math.Abs(Numbers(value)[2] - app.ClientWidth) <= 1);
 		Assert.AreEqual("0 0 0 0", app.Value("insets"));
 		Assert.AreEqual("none", app.Value("regions-shown"));
 		Assert.AreEqual("client", app.HitTest(app.ClientWidth / 2, Bar / 2), "no caption in full screen");
@@ -158,10 +169,26 @@ public sealed class WindowTests
 	public void AFrameInsideThePageGetsNoPiHostAndWhatItPostsChangesNothing()
 	{
 		Assert.AreEqual("none", app.Value("frame-pihost"));
-		// The frame posts hello, no controls and rendered eight times (if WebView2 gives it a channel); were they taken,
-		// the page's controls would be caption.
+		// The frame posts hello in another version, no controls and ready with the highest number eight times (if
+		// WebView2 gives it a channel); were they taken, the page's controls would be caption.
 		var posts = app.ValueUntil("frame-posts", value => value is "8" or "nothing: no channel here");
 		Console.WriteLine($"the frame posted: {posts}");
+		AssertControlsAreClient();
+	}
+
+	[TestMethod]
+	public void AReloadedDocumentIsShownAgainWithValuesNumberedHigher()
+	{
+		// The click gives the page the keyboard, where F5 reloads (WebView2's browser keys).
+		app.Click(app.Element("tab-one"));
+		app.ValueUntil("clicks", value => value == "1, last tab-one");
+		long before = long.Parse(app.Value("sequence"), CultureInfo.InvariantCulture);
+		app.Press(VirtualKeyShort.F5);
+		app.ValueUntil("clicks", value => value == "none");
+		// Waited for: the new document may show its first values, numbered 0, before the app took its commit (Opus,
+		// Fable, review of the numbers).
+		app.ValueUntil("sequence", value => long.Parse(value, CultureInfo.InvariantCulture) > before);
+		app.WaitForPage();
 		AssertControlsAreClient();
 	}
 
@@ -170,8 +197,11 @@ public sealed class WindowTests
 	{
 		app.Click(app.Element("tab-one"));
 		app.ValueUntil("clicks", value => value == "1, last tab-one");
+		long before = long.Parse(app.Value("sequence"), CultureInfo.InvariantCulture);
 		Kill("renderer");
 		app.ValueUntil("clicks", value => value == "none");
+		// The web view stays: its numbers go on, also across the sign-in.
+		app.ValueUntil("sequence", value => long.Parse(value, CultureInfo.InvariantCulture) > before);
 		app.WaitForPage();
 		AssertControlsAreClient();
 	}
@@ -182,13 +212,17 @@ public sealed class WindowTests
 		app.Click(app.Element("tab-one"));
 		app.ValueUntil("clicks", value => value == "1, last tab-one");
 		int browser = Kill("browser");
-		PiApp.Until(() => "a new browser process", () => app.WebViewProcesses().Any(process => process.Kind == "browser" && process.Id != browser));
+		PiApp.Until(
+			() => "a new browser process",
+			() => app.WebViewProcesses().Any(process => process.Kind == "browser" && process.Id != browser));
 		app.ValueUntil("clicks", value => value == "none");
 		app.WaitForPage();
 		AssertControlsAreClient();
 	}
 
-	/// <summary>Waits until the page's values match the window: the titlebar area up to the caption buttons, the viewport.</summary>
+	/// <summary>
+	/// Waits until the page's values match the window: the titlebar area up to the caption buttons, the viewport.
+	/// </summary>
 	void AssertValuesMatchTheWindow() =>
 		app.ValueUntil("titlebar-area", value =>
 			Math.Abs(Numbers(value)[2] - (app.CaptionButtonsLeft() - SafeAreas.Gap)) <= 1 &&
@@ -199,7 +233,8 @@ public sealed class WindowTests
 	{
 		foreach (var id in new[] { "tab-one", "tab-two", "tab-three" })
 			PiApp.Until(
-				() => $"{id} is client (line {line}: Windows answers {app.HitTest(app.Element(id))} at {app.Element(id)}, the page shows {app.Value("titlebar-area")}, the window {app.ClientWidth} wide)",
+				() => $"{id} is client (line {line}: Windows answers {app.HitTest(app.Element(id))} " +
+					$"at {app.Element(id)}, the page shows {app.Value("titlebar-area")}, the window {app.ClientWidth} wide)",
 				() => app.HitTest(app.Element(id)) == "client");
 	}
 
@@ -207,10 +242,13 @@ public sealed class WindowTests
 	string[] CaptionButtons()
 	{
 		double buttons = app.CaptionButtonsLeft(), width = app.ClientWidth;
-		return [.. new[] { 0.5, 1.5, 2.5 }.Select(third => app.HitTest(buttons + (width - buttons) * third / 3, Bar / 2))];
+		return [.. new[] { 0.5, 1.5, 2.5 }
+			.Select(third => app.HitTest(buttons + (width - buttons) * third / 3, Bar / 2))];
 	}
 
-	/// <summary>Ends the app's WebView2 process of <paramref name="kind"/> (<c>browser</c>, <c>renderer</c>); its id.</summary>
+	/// <summary>
+	/// Ends the app's WebView2 process of <paramref name="kind"/> (<c>browser</c>, <c>renderer</c>); its id.
+	/// </summary>
 	int Kill(string kind)
 	{
 		var process = app.WebViewProcesses().First(process => process.Kind == kind);

@@ -1,12 +1,14 @@
 // The page's side of the host bridge (`bridge.ts`), one per page while this plugin is loaded. In a browser (no
 // `window.piHost`) it does nothing and the page stays as it is. In an app it says `hello` at once, applies the first
-// safe areas before the page's first render (it starts with the page's host-lifetime objects, which the page renders
-// after), applies every change the app sends, tells the app where its controls are in the titlebar area, and, once the
-// page has rendered and that frame was painted, its controls and then that it rendered (the app shows the page only
-// then: no flash). A page that comes back from the back-forward cache is a new document for the app, which covers it
-// and sends it the current values again: once those came, the page says `hello` again and reports its controls and
-// that it rendered, so neither is old. A malformed value from the app is ignored and reported: the page keeps the
-// values it had.
+// values before the page's first render (it starts with the page's host-lifetime objects, which the page renders
+// after), applies every change the app sends, and tells the app where its controls are in the titlebar area. It answers
+// `ready` once at its start and to each `show` the app sends after a commit: once the page's first frame with content
+// is on screen and the frame with the latest values is, it samples its controls, sends them and `ready`, both with the
+// latest values' number (the app uncovers the page only on a `ready` with a number it sent after the document's commit:
+// no flash). A page that comes back from the back-forward cache needs nothing of its own: the app's `show` asks it.
+// Its controls carry the number of the values they were sampled with. A malformed value from the app is ignored and
+// reported: the page keeps the values it had; one in another version is ignored quietly.
+
 import {
 	BACKGROUND_CONTEXT,
 	checkValue,
@@ -15,7 +17,16 @@ import {
 	type P3Principal,
 	reportError,
 } from "@earendil-works/p3/v1";
-import { HANDLER, HOST_EVENT, HostMessage, type PageMessage, SafeAreas, VERSION } from "./bridge.ts";
+import {
+	HANDLER,
+	HOST_EVENT,
+	HostMessage,
+	HostValues,
+	inThisVersion,
+	type PageMessage,
+	type SafeAreas,
+	VERSION,
+} from "./bridge.ts";
 import { TitlebarControls } from "./controls.ts";
 import { applySafeAreas, emulateOverlay, type Overlay } from "./safe-areas.ts";
 
@@ -34,103 +45,145 @@ function pageBridge(): PageBridge | undefined {
 	// A trust boundary: the app's global, or whatever else the page put there.
 	const global = (globalThis as { readonly piHost?: unknown }).piHost;
 	if (typeof global !== "object" || global === null) return undefined;
-	return new PageBridge((global as { readonly safeAreas?: unknown }).safeAreas);
+	return new PageBridge(global);
 }
 
-/** The page's bridge to its app: started with the app's first safe areas. */
+/** The page's bridge to its app: started with the app's first values. */
 class PageBridge {
 	readonly #overlay: Overlay | undefined;
 	readonly #controls: TitlebarControls;
-	readonly #cancelRendered: () => void;
-	/** Whether the page's first render was painted. */
-	#painted = false;
-	/** Whether the page came back from the back-forward cache and waits for the app's current values. */
-	#restoring = false;
-	readonly #restored = (event: PageTransitionEvent): void => {
-		if (event.persisted) this.#restoring = true;
-	};
+	readonly #cancelFirst: () => void;
+	/** Whether the page's first frame with content is on screen. */
+	#shown = false;
+	/** Whether the page owes the app `ready`: at its start, and after each `show` until it answered. */
+	#owed = true;
+	/** The number of the values applied last; 0 before any (the values a document starts with are numbered 0). */
+	#sequence = 0;
+	/** Whether the frame with the values applied last is on screen, while an answer is owed. */
+	#settled = false;
+	/** Cancels the wait for the frames after the values applied last. */
+	#cancelSettle = (): void => {};
 	readonly #received = (event: Event): void => {
 		const message = (event as CustomEvent<unknown>).detail;
+		if (!inThisVersion(message)) return;
 		const why = checkValue(HostMessage, message);
 		if (why !== undefined) {
 			reportError("host-bridge: a malformed message from the app", why, BACKGROUND_CONTEXT);
 			return;
 		}
 		// Checked against `HostMessage` just now.
-		this.#apply((message as HostMessage).safeAreas);
-		if (!this.#restoring) return;
-		this.#restoring = false;
-		// Not at `pageshow`: the app takes the restored page for a new document only when it commits, after `pageshow`,
-		// and forgets a `hello` that came before.
-		send({ kind: "hello", version: VERSION });
-		this.#announce();
+		const { kind, safeAreas, sequence } = message as HostMessage;
+		if (kind === "show") this.#owed = true;
+		// Values the app sent before the ones applied (the first values read at the start can be newer than a message
+		// still on its way): the page keeps the newer ones, and answers a late `show` with them.
+		if (sequence > this.#sequence) this.#apply(safeAreas, sequence);
+		else if (kind === "show") this.#settle();
 	};
 
 	constructor(first: unknown) {
 		send({ kind: "hello", version: VERSION });
 		this.#overlay = emulateOverlay();
-		this.#controls = new TitlebarControls((controls) => send({ kind: "controls", controls }));
+		this.#controls = new TitlebarControls((controls) =>
+			send({ kind: "controls", version: VERSION, sequence: this.#sequence, controls }),
+		);
 		addEventListener(HOST_EVENT, this.#received);
-		addEventListener("pageshow", this.#restored);
-		const why = checkValue(SafeAreas, first);
-		// Checked against `SafeAreas` just now.
-		if (why === undefined) this.#apply(first as SafeAreas);
-		else reportError("host-bridge: malformed first safe areas from the app", why, BACKGROUND_CONTEXT);
-		this.#cancelRendered = afterFirstRender(() => {
-			this.#painted = true;
-			this.#announce();
+		// An app of another version: the page keeps its own layout and says `hello`, which tells the app.
+		if (inThisVersion(first)) {
+			const why = checkValue(HostValues, first);
+			if (why === undefined) {
+				// Checked against `HostValues` just now.
+				const { safeAreas, sequence } = first as HostValues;
+				this.#apply(safeAreas, sequence);
+			} else {
+				reportError("host-bridge: malformed first values from the app", why, BACKGROUND_CONTEXT);
+			}
+		}
+		this.#cancelFirst = whenShown(() => {
+			this.#shown = true;
+			this.#answer();
 		});
 	}
 
 	/** Stops following the app and the page. */
 	stop(): void {
 		removeEventListener(HOST_EVENT, this.#received);
-		removeEventListener("pageshow", this.#restored);
 		this.#controls.stop();
-		this.#cancelRendered();
+		this.#cancelFirst();
+		this.#cancelSettle();
+	}
+
+	/** Applies values numbered `sequence`; an answer owed waits for their frame. */
+	#apply(areas: SafeAreas, sequence: number): void {
+		this.#sequence = sequence;
+		this.#controls.setArea(areas.titlebarArea);
+		applySafeAreas(areas, this.#overlay);
+		if (this.#owed) this.#settle();
 	}
 
 	/**
-	 * Tells the app the page is rendered, its controls first (reported even when unchanged: a restored page's are not the
-	 * ones the app had last), once both are true: the first render was painted, and a restored page has the app's
-	 * current values.
+	 * Waits until the frame with the values applied last was painted and the next one began (see `whenShown`), then
+	 * answers. Only the latest values' frame counts: newer ones cancel the wait for these.
 	 */
-	#announce(): void {
-		if (!this.#painted || this.#restoring) return;
-		this.#controls.report();
-		send({ kind: "rendered" });
+	#settle(): void {
+		this.#settled = false;
+		this.#cancelSettle();
+		this.#cancelSettle = afterFrames(2, () => {
+			this.#settled = true;
+			this.#answer();
+		});
 	}
 
-	#apply(areas: SafeAreas): void {
-		this.#controls.setArea(areas.titlebarArea);
-		applySafeAreas(areas, this.#overlay);
+	/**
+	 * Answers the app once the page's first frame with content and the latest values' frame are on screen: its controls,
+	 * sampled now, then `ready`, both with those values' number (the answer follows its state: the app has the controls
+	 * of the page it uncovers).
+	 */
+	#answer(): void {
+		// Owed: only a wait for owed values settles, and the first frame with content comes before any answer.
+		if (!this.#shown || !this.#settled) return;
+		this.#owed = false;
+		this.#controls.report();
+		send({ kind: "ready", version: VERSION, sequence: this.#sequence });
 	}
 }
 
 /**
- * Calls `done` once the page's root has rendered something and the frame with it was painted (at once when it already
- * had: this plugin applied to a rendered page); the function it returns cancels.
+ * Calls `done` once the page's first frame with content is on screen (a frame later when it already was: this plugin
+ * applied to a rendered page); the function it returns cancels. Events only, never a wait of a set time (ERNDL-1202):
+ * the first contentful paint was reported, which Chromium (WebView2) does only once that frame is on screen; then the
+ * next frame began, which WebKit does only once the app took the frame before (a message sent right after a paint can
+ * reach the app before that frame does: measured, 7 starts in 10 on macOS). The base's page template has only the
+ * root, empty until the page's plugins render (`src/web/page.tsx`): the first contentful paint is theirs.
  */
-function afterFirstRender(done: () => void): () => void {
-	// The base's page template has the root (`src/web/page.tsx`), empty until the page's plugins render.
-	const root = document.getElementById("root")!;
+function whenShown(done: () => void): () => void {
+	let cancelFrames = (): void => {};
+	// Buffered: a paint before this bridge started (an apply of the plugin) is reported too.
+	const paints = new PerformanceObserver((list, observer) => {
+		if (list.getEntriesByName("first-contentful-paint").length === 0) return;
+		observer.disconnect();
+		cancelFrames = afterFrames(1, done);
+	});
+	paints.observe({ type: "paint", buffered: true });
+	return () => {
+		paints.disconnect();
+		cancelFrames();
+	};
+}
+
+/**
+ * Calls `done` in a task after `count` frames began, each after the paint of the one before (a task queued from an
+ * animation frame runs after that frame's paint); the function it returns cancels.
+ */
+function afterFrames(count: number, done: () => void): () => void {
 	let frame = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	// The animation frame runs before its paint; a task queued from it runs after.
-	const afterPaint = () => {
+	const step = (left: number) => {
 		frame = requestAnimationFrame(() => {
-			timer = setTimeout(done, 0);
+			timer = setTimeout(() => (left > 1 ? step(left - 1) : done()), 0);
 		});
 	};
-	const observer = new MutationObserver(() => {
-		if (root.firstElementChild === null) return;
-		observer.disconnect();
-		afterPaint();
-	});
-	if (root.firstElementChild !== null) afterPaint();
-	else observer.observe(root, { childList: true });
+	step(count);
 	return () => {
-		observer.disconnect();
 		cancelAnimationFrame(frame);
 		clearTimeout(timer);
 	};

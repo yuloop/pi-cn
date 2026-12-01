@@ -1,8 +1,9 @@
 // The safe areas (SafeAreas.cs) and how the caption bar becomes them (`SafeAreas.Measure`): the JSON has the bridge's
 // shape (`apps/p3/plugins/host-bridge/bridge.ts`), field for field; windowed, the titlebar area runs from the leading
 // edge to the caption buttons less the gap, the top inset covers the bar, and the buttons are the `window-controls`
-// region; right to left, the buttons and the gap are at the leading edge; with no bar (full screen) the page has the whole
-// top edge with no height; a fractional scale's lengths are quantized to quarter DIPs; equal values are equal safe areas.
+// region; right to left, the buttons and the gap are at the leading edge; with no bar (full screen) the page has the
+// whole top edge with no height; a fractional scale's lengths are quantized to quarter DIPs; equal values are equal
+// safe areas.
 using System.Text.Json;
 using Pi.Core;
 
@@ -20,8 +21,8 @@ public sealed class SafeAreasTests
 		var areas = SafeAreas.Measure(1100, Tall);
 		using var json = JsonDocument.Parse(areas.ToJson());
 		var root = json.RootElement;
-		CollectionAssert.AreEqual(new[] { "version", "insets", "titlebarArea", "regions" }, Names(root));
-		Assert.AreEqual(1, root.GetProperty("version").GetInt32());
+		// No version: the bridge's messages carry it, around the safe areas.
+		CollectionAssert.AreEqual(new[] { "insets", "titlebarArea", "regions" }, Names(root));
 		CollectionAssert.AreEqual(new[] { "top", "right", "bottom", "left" }, Names(root.GetProperty("insets")));
 		Assert.AreEqual(48, root.GetProperty("insets").GetProperty("top").GetDouble());
 		CollectionAssert.AreEqual(new[] { "x", "y", "width", "height" }, Names(root.GetProperty("titlebarArea")));
@@ -37,7 +38,8 @@ public sealed class SafeAreasTests
 		var areas = SafeAreas.Measure(1100, Tall);
 		Assert.AreEqual(new Insets(48, 0, 0, 0), areas.Insets);
 		Assert.AreEqual(new Rect(0, 0, 1100 - 138 - SafeAreas.Gap, 48), areas.TitlebarArea);
-		CollectionAssert.AreEqual(new[] { new Region("window-controls", new Rect(962, 0, 138, 48)) }, areas.Regions.ToArray());
+		CollectionAssert.AreEqual(
+			new[] { new Region("window-controls", new Rect(962, 0, 138, 48)) }, areas.Regions.ToArray());
 	}
 
 	[TestMethod]
@@ -45,7 +47,8 @@ public sealed class SafeAreasTests
 	{
 		var areas = SafeAreas.Measure(1100, new CaptionBar(48, 138, 0));
 		Assert.AreEqual(new Rect(138 + SafeAreas.Gap, 0, 1100 - 138 - SafeAreas.Gap, 48), areas.TitlebarArea);
-		CollectionAssert.AreEqual(new[] { new Region("window-controls", new Rect(0, 0, 138, 48)) }, areas.Regions.ToArray());
+		CollectionAssert.AreEqual(
+			new[] { new Region("window-controls", new Rect(0, 0, 138, 48)) }, areas.Regions.ToArray());
 	}
 
 	[TestMethod]

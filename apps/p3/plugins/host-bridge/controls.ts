@@ -16,8 +16,8 @@
 //   added element's controls included, a wrapper of no box of its own around them) whose box meets the area. Those boxes
 //   are read in the next animation frame, whose layout pays for them: a mutation never forces a layout of its own.
 // A transcript streaming below the bar is none of these. The page's root and body are left out of what was found: they
-// hold everything, and would make every change of the page one. Only a changed list is reported (the list before the
-// page is shown always); more than the app takes is reported as the whole area.
+// hold everything, and would make every change of the page one. Only a changed list is reported, and the list at each
+// of the page's answers to the app (`report`). More than the app takes is reported as the whole area.
 
 import { MAX_CONTROLS, type Rect, sameRect } from "./bridge.ts";
 
@@ -91,7 +91,10 @@ export class TitlebarControls {
 		this.#schedule();
 	}
 
-	/** Samples now and reports the list, changed or not: the page is about to be shown, the app must have it first. */
+	/**
+	 * Samples now and reports the list, changed or not (a sample waiting runs now): the page answers the app, which must
+	 * have the controls first, with this answer's number.
+	 */
 	report(): void {
 		clearTimeout(this.#timer);
 		this.#last = undefined;
@@ -106,7 +109,9 @@ export class TitlebarControls {
 		removeEventListener("transitionend", this.#nearby, true);
 		document.fonts.removeEventListener("loadingdone", this.#schedule);
 		clearTimeout(this.#timer);
+		this.#timer = undefined;
 		cancelAnimationFrame(this.#frame);
+		this.#frame = 0;
 	}
 
 	/** Whether `target` holds or is held by an element under the area: a change there can change the controls. */
