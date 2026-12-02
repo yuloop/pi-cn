@@ -42,6 +42,8 @@ export async function paging(
 		readonly chrome?: boolean;
 		/** The person's name as the page shows it; `who` by default. */
 		readonly name?: string;
+		/** The system's colour scheme the page sees; the browser's default (light) without it. */
+		readonly colorScheme?: "light" | "dark";
 	} = {},
 ): Promise<void> {
 	const plugins = [
@@ -57,6 +59,7 @@ export async function paging(
 			leaveOut: options.chrome === true ? [] : ["chrome"],
 			as: { kind: "person", id: who, name: options.name ?? who },
 			viewport,
+			colorScheme: options.colorScheme,
 		},
 		context,
 	);
@@ -84,6 +87,45 @@ export async function paging(
 	} finally {
 		await page.close(context);
 	}
+}
+
+/** A history move the page made: which call, and whether a popup (a menu, a sheet) was shown or hit-testable then. */
+export type HistoryMove = {
+	readonly call: "pushState" | "replaceState" | "go" | "traverseTo";
+	readonly popup: boolean;
+};
+
+/** What a popup is on the page: a sheet's frame, a menu (Elanor's and the chrome's, by their roles and markers). */
+const POPUPS = `[data-sheet-frame], [role="menu"], [data-places-sheet], [data-view-sheet]`;
+
+/** What the page runs before its own scripts: each history call (the Navigation API's traversals too), with whether a
+ * popup was shown then. */
+const RECORD_HISTORY = `window.historyMoves = []; (() => {
+	const shown = () => [...document.querySelectorAll(${JSON.stringify(POPUPS)})].some((e) => {
+		const box = e.getBoundingClientRect();
+		if (box.width === 0 || box.height === 0) return false;
+		const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+		return e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || (hit !== null && e.contains(hit));
+	});
+	const record = (target, call) => {
+		const real = target[call].bind(target);
+		target[call] = (...args) => { window.historyMoves.push({ call, popup: shown() }); return real(...args); };
+	};
+	for (const call of ["pushState", "replaceState", "go"]) record(history, call);
+	record(navigation, "traverseTo");
+})();`;
+
+/**
+ * Records every history move from the page's next document on (`historyMoves` reads them): a browser's back
+ * transition shows an entry as it was last painted, so no move may leave one with a popup on it.
+ */
+export async function recordHistory(page: OpenedPage): Promise<void> {
+	await page.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: RECORD_HISTORY });
+}
+
+/** The history moves the page made since `recordHistory`'s document, in order. */
+export function historyMoves(page: OpenedPage): Promise<readonly HistoryMove[]> {
+	return page.browser.evaluate("window.historyMoves ?? []");
 }
 
 /** Waits until the page's address is `path`. */

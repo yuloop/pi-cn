@@ -5,7 +5,7 @@
 You know the chapters and need one item fast: its host, its shape, and the chapter that teaches it. This chapter has the
 whole API in one place, by host, each item with the chapter that introduces it. Nothing here is new. Items marked \* no
 chapter teaches; they are listed so the tables are complete, and the target API describes them. The source of truth is
-the target API, [`target-api.md`](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/target-api.md) in the pi repository (`apps/p4/docs/`), with its decisions 1 to 185 in
+the target API, [`target-api.md`](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/target-api.md) in the pi repository (`apps/p4/docs/`), with its decisions 1 to 187 in
 [`things-decisions.md`](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/things-decisions.md); section numbers below (§) are `target-api.md`'s. After the tables: what changes from
 main, the open points, the order the rework is built in, and a glossary.
 
@@ -135,7 +135,7 @@ commands, ...), what each re-exports from Chord, Durable and pi-ai, and `/v1/tes
 | `workspacePage(self, WorkspaceKind, { title, Icon, Make?, views? })`, `WorkspaceViewProps` (`{ workspace, route }`); `interfaceHeading(self, Interface, { title, Icon })`, `interfaceViews(self, Interface, views)` | a workspace kind's look and views (an app view's `shows` names the app's registry); an interface's group heading (the owner's) and views for every thing implementing it | [9](09-interfaces-machines.md), [12](12-an-app.md) |
 | `workspaceView(self, { view, title, View, route?, nests?, area? })`, `homeView(self, { View, route })` | a view on every workspace; the view `/` shows (Super Admin) | [12](12-an-app.md), [13](13-super-admin.md) |
 | `ViewRoute` (`value`, `inner`, `go`, `replace`), `RouteShape` (`parse`, `format`, `opens?`), `OnPiece`, `HostedView { target, view, piece, onPiece }`, `useHostedRoute`, `useHostedView`\*, `InHostedView`\*, `useViewHost` (`openTarget`), `ViewHostProvider`, `useInheritedApp`\* | a view's piece of the address through its host; hosting a view; asking the host to show another target | [12](12-an-app.md), [13](13-super-admin.md) |
-| `useSheet`, `SheetFrame`, `TopBarSlot`\*, `pageHold`\*, `signOut`\*, `AppEntry`, `AppRegistry`, `composeAppEntries` | sheets in the history (Back closes them first); a top view's own controls in the top bar; a hold for the page's life; signing the page out; an app's registry of the workspaces it shows, and the compose its app serves it with | [12](12-an-app.md), [13](13-super-admin.md) |
+| `useSheet`, `SheetFrame`, `usePopup`\*, `TopBarSlot`\*, `pageHold`\*, `signOut`\*, `pageSignIn`\*, `AppEntry`, `AppRegistry`, `composeAppEntries` | sheets in the history (Back closes them first); a menu whose items navigate, registered with the page's history; a top view's own controls in the top bar; a hold for the page's life; signing the page out and the sign-in it started with; an app's registry of the workspaces it shows, and the compose its app serves it with | [12](12-an-app.md), [13](13-super-admin.md) |
 | `personView`\*, `groupView`\*, `preferenceView` | views of persons, groups; a part in `/me` | [13](13-super-admin.md), [14](14-approvals-and-more.md) |
 | `toolCard(self, tool, { describe, running, failure, summary, hasResult, Result, Detail, CallInput, CallDetail })` | a tool's transcript card; its call carries `session` | [11](11-sessions.md), [13b](13b-polls.md) |
 | `useWatch`, `useAction`, `useMessages`, `useErrorText`\*, `useNames`, `useAgentName`, `useEvents` | reading, calls, texts, authors' names, events | [1](01-hello-thing.md), [13b](13b-polls.md) (`useEvents`) |
@@ -158,7 +158,7 @@ commands, ...), what each re-exports from Chord, Durable and pi-ai, and `/v1/tes
 | part field `gates` | approval gates | [14](14-approvals-and-more.md) |
 | `HeldThing` (`thing`, `workspace`, `depth`, `kind`, `implements`, `ref`, `granted`), `InterfaceHeld` | one held thing, nearest last; as an interface-wide part gets it, its reference typed by the interface | [2](02-agents-use-it.md), [9](09-interfaces-machines.md) |
 | `HarnessSession` (`session`, `workspace`, `makes`, `make`, `hold`, `request`, `things`, `location`; `makes` and `make` with the holding, ERNDL-1250), `makeAsAgent` (`AgentMake`) | the session, built once | [2](02-agents-use-it.md), [4](04-making-things.md), [10](10-logins-and-secrets.md), [11](11-sessions.md) |
-| `defineTool({ name, description, parameters, structuredOutputSchema, replay, direct?, scope?, execute })` | a tool; kind tools behind code mode | [2](02-agents-use-it.md), [11](11-sessions.md) |
+| `defineTool({ name, description, parameters, structuredOutputSchema, replay, direct?, scope?, execute })` | a tool; kind tools behind code mode, which must declare `structuredOutputSchema` (`str()` for text); a `direct` tool may leave it out | [2](02-agents-use-it.md), [11](11-sessions.md) |
 | `thingHarness(self, Interface, part)`, `HarnessPlugins`\*, `PromptSection`, `HarnessEffects`\*, `defineSignal`\*, `createCodingTools` | one part over every kind implementing an interface, always-on extensions, prompt sections, effects, signals, the coding tools | [8](08-contributions.md), [9](09-interfaces-machines.md), [11](11-sessions.md), [14](14-approvals-and-more.md) |
 | `chord(fn, context)`\*, `HarnessSettings`\*, `ToolTask`\*, `GenerationTask`\*, `CompactionTask`\* | a tool's Chord calls as the session's worker, references released when `fn` settles (§6); Durable's run settings a plugin gives the session (§19); the built-in tasks' tokens, for an always-installed extension's hooks (§2) | [10](10-logins-and-secrets.md) |
 | `NodeExecutionEnv`, `ExecutionEnv`, `ConversationId`, `lazyStream` | Durable's local execution environment and its type, the conversation id; a stream that starts after an async step (`/v1/worker`) | [9](09-interfaces-machines.md), [10](10-logins-and-secrets.md), [11](11-sessions.md) |
@@ -320,7 +320,7 @@ contracts in place at version 1; from then every change bumps its version.
 ## Recap
 
 This chapter adds no API. Use it to find the chapter that teaches an item; for the reasons behind a rule, follow the
-decisions the target API cites ([`things-decisions.md`](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/things-decisions.md), decisions 1 to 185).
+decisions the target API cites ([`things-decisions.md`](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/things-decisions.md), decisions 1 to 187).
 
 ## Glossary
 

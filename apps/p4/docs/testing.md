@@ -92,7 +92,8 @@ and `close(ctx)`; workers idle 300 ms by default (`idleMs`). The test sign-ins s
 whose link check judges a link by the token it carries and leaves a test token (another shape) alone. The tests' own
 `test/support.ts` adds the probe (`PROBE`: a plugin under test that drives a session's worker, serves the route's
 `SessionAgent` as a test sets it with `letIn` and `shut`, has the commands `probe.start`, `probe.image` (the last
-started worker fits an image and collects after it) and `probe.commit` for a launched server, and whose route `GET
+started worker fits an image and collects after it), `probe.script` (it runs a code-mode script in a thread of its
+`WorkerRuntime.codemode`) and `probe.commit` for a launched server, and whose route `GET
 /_probe/principal` answers who a request signed in as), the person `ANN`, `constantPlugin(name, value)` (a single-file
 worker plugin serving one value), `alive`, and for launched processes `launch` (a foreground `p4 server`) and
 `childrenOf`. Models: `test/skeleton.test.ts`, `plugins/runner/test/runner-e2e.test.ts`.
@@ -123,12 +124,15 @@ answers the owner, who reads and writes a notebook server code made in Pi (`test
 
 **5. The release** (`test/release/release.test.ts`, run by `npm run release:p4:local` against the install it makes
 outside the repository): what the package holds, the command, a worker forked from the release's own bundle (it fits an
-image with the installed pi-images and collects after it), the page's base built in the install (an apply's web step
-reloaded, `GET /_chord/web/base` answers its hash), and a third-party plugin written against the installed API alone
-(type-checked; its own tests run on the installed `/v1/testing`, the plugin tier and end to end, the installed server
-forking its workers from the release's bundle; loaded from the Pi's user root, asked over the data directory's socket: a
-launched server has no sign-in to connect a client with). Run the bench against the install with `--release` (or the
-script's `--bench`).
+image with the installed pi-images and collects after it, and runs a code-mode script in a thread of the shipped
+`codemode-worker.js`; both again under a nested install, where npm hoists nothing), the page's base built in the
+install (an apply's web step reloaded, `GET /_chord/web/base` answers its hash), and a third-party plugin written
+against the installed API alone (type-checked; its own tests run on the installed `/v1/testing`, the plugin tier and
+end to end, the installed server forking its workers from the release's bundle; loaded from the Pi's user root, asked
+over the data directory's socket: a launched server has no sign-in to connect a client with), and a third party's web
+facet (JSX, the page's host packages, `/v1/web`'s icons) type-checked against the install's declarations alone: every
+file the check reads is the facet's, the install's or TypeScript's library, and an icon outside `/v1/web`'s set is
+refused. Run the bench against the install with `--release` (or the script's `--bench`).
 
 **6. An edit of the base** (`test/apply.test.ts`): a copy of p4 (`test/copied.ts`, rule 9's layout) launched as
 `p4 server`, its base files edited as an owner editing p4 does, then applied: the apply names them as restart needed
@@ -298,8 +302,10 @@ names here the test files that cover it:
 | `plugins/chrome/error-line.tsx`, `sign-out.ts` | `account-menu.test.ts`, `corner-button.test.ts`, `me-page.test.ts`, `page-sheets.test.ts` |
 | `plugins/chrome/contract.web.ts`, `web.tsx` | every chrome test (`chrome-page.ts`); `messages.ts`: `messages.test.ts` |
 | `plugins/sign-in/contract.ts` | `plugins/sign-in/test/mine.test.ts`, `sign-out.test.ts` |
+| `plugins/sign-in/web.ts` | `plugins/chrome/test/me-page.test.ts` (the providers' titles on `/me`, in the reader's language) |
+| `src/api/v1/page-history.ts` | `test/page-history.test.ts` (the owner) and `test/sheet.test.ts`; `usePopup`: `plugins/chrome/test/history-moves.test.ts` (every chrome menu, frame by frame), `plugins/layout/test/pane-layout.test.ts` (the tab bar's menus) |
 | `src/api/v1/open-page.ts` | `test/browser.test.ts` and every page test |
-| `src/web/messages.ts` | `test/signed-out.test.ts` |
+| `src/web/messages.ts`, `too-old.tsx` | `test/signed-out.test.ts` |
 
 ## UI tests
 
@@ -359,6 +365,13 @@ try {
   the holds; its gate holds back every frame from the first one naming a text until the test lets them go
   (`gateFrames`, `gatedFrames`, `heldFrames`, `releaseFrames(page, count?)`), so a hold stays loading, or a call
   under way, for exactly as long as the case needs.
+- **The page's history moves:** `recordHistory(page)` (`plugins/things/test/test-app-page.ts`) records every
+  `pushState`, `replaceState`, `go` and `navigation.traverseTo` from the page's next document on, each with whether a
+  menu or sheet was shown or hit-testable then (`historyMoves` reads them): no move may leave an entry with a popup on
+  it. A case that lands a click, a Back or a rotation inside one of the history owner's waits holds the page's
+  animation frames (`requestAnimationFrame` replaced until the case lets them go); the owner's own rules are pinned
+  frame by frame on a recorded window (`test/recorded-window.ts`: entries with keys, `navigate` and
+  `currententrychange` events, traversals in a later task, frames run by `paint`).
 - **A page hook's world:** `hooksWorld()` (`plugins/things/test/hooks-world.ts`) opens a page on the hooks probe
   (`test/plugins/hooks-probe/`: a kind with a state, a method and an event, and one hook per `?probe=`) with the
   things fixtures and the recorder; it drops the page's links as a revoke would (`dropLinks`), so a reference loads
@@ -385,8 +398,8 @@ try {
     node --conditions=source --disable-warning=ExperimentalWarning --test test/browser.test.ts
   ```
 
-- **Without a browser:** what the server serves the page (Elanor's fonts and tokens, the page's links) is a plain
-  `testServer` test (`test/assets.test.ts`), part of `npm test`.
+- **Without a browser:** what the server serves the page (Elanor's fonts and tokens, Inter's stylesheet, its files and
+  license, the page's links) is a plain `testServer` test (`test/assets.test.ts`), part of `npm test`.
 - **By hand, at sign-off:** people with the devices check Safari on iOS, Firefox on Android and Chrome on Android, and
   note on the Linear issue what they used and found.
 

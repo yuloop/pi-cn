@@ -14,6 +14,7 @@ import {
 	targetPath,
 	useMessages,
 	useMessageText,
+	usePopup,
 	useViewChoices,
 	type ViewChoice,
 } from "@earendil-works/p4/v1/web";
@@ -66,10 +67,11 @@ export function useChoiceTitle(): (choice: ViewChoice) => string {
 
 /** The desktop's View menu: its trigger names the shown choice. */
 export function ViewMenu({ menu }: { readonly menu: ViewMenuChoices }) {
+	const popup = usePopup();
 	const { t } = useMessages(messages);
 	const title = useChoiceTitle();
 	return (
-		<Menu.Root>
+		<Menu.Root {...popup}>
 			<Menu.Trigger
 				data-view-menu=""
 				render={<Button density="compact" hierarchy="tertiary" iconEnd={<KeyboardArrowDownIcon />} />}

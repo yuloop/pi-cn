@@ -7,7 +7,8 @@ session workers, the command, the API plugins import) with the runner and contro
 page its components, the page host and the view order), the notes kind (`plugins/notes`), the sign-in plugin
 (`plugins/sign-in`: sign-ins by token, never a cookie, and the owner link), the harness, the pane grid
 (`plugins/layout`) and the page's chrome (`plugins/chrome`). The other built-in kinds and the apps come with their own
-items. Node 26.3.1 or newer.
+items. Node 26.3.1 or newer; the page needs a browser with the Navigation API (Chrome 102, Safari 26.2, Firefox 147
+or newer), and says so in one without it.
 
 ## The command
 
@@ -56,15 +57,16 @@ retry or an apply; a stopped session stays stopped until a retry, an apply inclu
 
 ## Plugins
 
-A plugin imports p4's API and nothing else: `@earendil-works/p4/v1` (every host kind), `/v1/server`, `/v1/worker`,
-`/v1/web`; its own tests also `/v1/testing` (`testPlugin`: one facet built as production builds it, on a host of its
-own; `testServer`: the real server with the built-in plugins and the plugins under test, workers as processes, clients
-signed in as any principal the test names; `workerScripts`: a root's worker scripts as a Pi builds them, for a runner's
-or a wrap's tests; `openPage`: a page test's server and headless browser, signed in as a person). The package ships the
-API's types and source, so a plugin outside this repository type-checks against an installed p4 and runs its tests
-against it. `p4 apply` loads a changed plugin. An edit of the base (`src/`, the API's modules included) is never loaded
-live: the apply names its files as restart needed (a checkout's bases are recorded at the first apply; a release records
-none, its code changes by an upgrade).
+A plugin imports p4 only through its API: `@earendil-works/p4/v1` (every host kind), `/v1/server`, `/v1/worker`,
+`/v1/web`; a web facet also the page's host packages, at p4's versions (`docs/target-api.md` §2, "Host packages"); its
+own tests also `/v1/testing` (`testPlugin`: one facet built as production builds it, on a host of its own; `testServer`:
+the real server with the built-in plugins and the plugins under test, workers as processes, clients signed in as any
+principal the test names; `workerScripts`: a root's worker scripts as a Pi builds them, for a runner's or a wrap's
+tests; `openPage`: a page test's server and headless browser, signed in as a person). The package ships the API's types
+and source, and the host packages' types, so a plugin outside this repository type-checks against an installed p4 and
+runs its tests against it. `p4 apply` loads a changed plugin. An edit of the base (`src/`, the API's modules
+included) is never loaded live: the apply names its files as restart needed (a checkout's bases are recorded at the
+first apply; a release records none, its code changes by an upgrade).
 
 ## In the repository
 
