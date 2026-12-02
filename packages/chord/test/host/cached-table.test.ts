@@ -1,16 +1,18 @@
 // Tests of `self.cache` on a host (ERNDL-1354, design §10 "Cached tables"): a cache loads every row once before its
 // object goes live, a failed load fails the activation `broken`, declarations are checked (also by a reload's staging),
 // a host data import or delete keeps it current, an ended attempt's cache is let go of (reads throw, it is collected),
-// and a reload while held restarts the owner with its table unchanged, with an added index and with a dropped one.
+// a reload while held restarts the owner with its table unchanged, with an added index and with a dropped one; and the
+// owner's change feed (`subscribe`, typed by the cache's rows) tells each adopted commit once every cache of it
+// adopted; and a cache of the owner's records (`map`, ERNDL-1380) is typed by them in its reads, indexes and feed.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
-import { byEq, int, local, method, obj, str } from "../../src/contracts/index.ts";
+import { arr, byEq, int, lit, local, method, obj, opt, str, union, unknown } from "../../src/contracts/index.ts";
 import type { ChordError } from "../../src/data/index.ts";
 import { AttemptCaches } from "../../src/host/cached-table.ts";
 import { createHost, defineFacet, type FacetHost, type Host, type StoreSelf } from "../../src/host/index.ts";
 import type { ArchivePart } from "../../src/store/archive.ts";
-import type { CachedTable, TableCache } from "../../src/store/cache.ts";
+import type { CachedChange, CachedTable, TableCache } from "../../src/store/cache.ts";
 import type { CachedRow } from "../../src/store/cache-index.ts";
 import { CacheRefresh } from "../../src/store/cache-step.ts";
 import { host as hostColumn } from "../../src/store/host-column.ts";
@@ -20,6 +22,7 @@ import type { ChordStore } from "../../src/store/store.ts";
 import { defineTable } from "../../src/store/table.ts";
 import { TableChanges } from "../../src/store/table-changes.ts";
 import { evolveTable } from "../../src/store/table-evolve.ts";
+import { unreported } from "../store/cache-world.ts";
 import { expectCollected, flushed, loaded, memoryStore, metered, rejection, Session, tableIn } from "../support.ts";
 
 /** Entries of sessions: each belongs to its session's host; a label and a rank; a JSON note. */
@@ -152,7 +155,7 @@ describe("one owner, one interner", () => {
 			w!.put({ ws: "family" });
 			m!.put({ ws: "family", person: "ann" });
 		});
-		await owner.load(context);
+		await owner.load(unreported, context);
 		// family, and ann: one string each, whichever tables hold them.
 		expect(workspaces.interned).toBe(2);
 		expect(members.interned).toBe(2);
@@ -362,6 +365,262 @@ describe("lifecycle", () => {
 		const without = seen.caches.at(-1)!;
 		expect(() => without.index("byRank")).toThrow('no index "byRank"');
 		expect(ids(without, "b")).toEqual(["e2"]);
+		await host.close(context);
+	});
+});
+
+/**
+ * Notes with a JSON body (not cached by default) and a JSON text tag, and a tag per note: a commit of `put` writes both
+ * tables.
+ */
+const Notes = defineTable("notes", {
+	version: 1,
+	columns: {
+		id: str(),
+		label: str(),
+		rank: int(),
+		body: json(obj({ text: str() }), { version: 1 }),
+		tag: opt(json(str(), { version: 1 })),
+	},
+	key: ["id"],
+	indexes: { by_label: ["label"] },
+});
+
+const Tags = defineTable("tags", { version: 1, columns: { id: str() }, key: ["id"] });
+
+const NoteStore = local("app.notes", {
+	version: 1,
+	params: {},
+	members: { put: method(obj({ id: str(), label: str(), rank: int() })) },
+});
+
+/** The attempt a listener runs in: its tags cache, its `self`, and its place among the attempts that subscribed. */
+type Attempt = { readonly tags: { readonly size: number }; readonly self: StoreSelf; readonly index: number };
+
+/** What a test's listener does with each commit's changes to the notes cache. */
+type Listen = (changes: readonly CachedChange<{ readonly rank: number }>[], attempt: Attempt) => void;
+
+/** What each attempt subscribed: its removal, and the attempt's notes cache. */
+type Subscribed = { readonly stop: () => void; readonly notes: { subscribe(listener: () => void): () => void } }[];
+
+/** Serves `NoteStore` with caches of both tables; each attempt's factory subscribes `listen` to its notes cache. */
+function serveNotes(h: FacetHost, listen: Listen, subscribed: Subscribed): void {
+	h.serve(NoteStore, (_, self: StoreSelf) => {
+		const [notes, tags] = [self.table(Notes), self.table(Tags)];
+		const cachedNotes = self.cache(notes, { indexes: { byLabel: byEq("label") } });
+		const cachedTags = self.cache(tags, {});
+		const attempt: Attempt = { tags: cachedTags, self, index: subscribed.length };
+		const stop = cachedNotes.subscribe((changes) => {
+			// Typed by the cache's rows: its cached columns (every scalar one), not the JSON body.
+			expectTypeOf(changes[0]!.after!.rank).toEqualTypeOf<number>();
+			// @ts-expect-error the body is not cached
+			void changes[0]!.after?.body;
+			listen(changes, attempt);
+		});
+		subscribed.push({ stop, notes: cachedNotes });
+		return {
+			put: async ({ id, label, rank }, ctx) => {
+				await self.tx(async (tx) => {
+					tx.put(notes, { id, label, rank, body: { text: "" } });
+					tx.put(tags, { id });
+				}, ctx);
+				return null;
+			},
+		};
+	});
+}
+
+describe("the change feed", () => {
+	it("tells the owner each commit's changes once every cache of the commit adopted, until its removal", async () => {
+		const told: unknown[] = [];
+		const subscribed: Subscribed = [];
+		const listen: Listen = (changes, { tags }) =>
+			told.push([changes.map(({ before, after }) => [before?.rank, after?.rank]), tags.size]);
+		const { host } = await loaded((h) => serveNotes(h, listen, subscribed), { store: await memoryStore() });
+		const notes = await host.get(NoteStore, {}, context);
+		await notes.put({ id: "n1", label: "a", rank: 1 }, context);
+		await notes.put({ id: "n1", label: "a", rank: 2 }, context);
+		// The tags cache adopted the commit's tag before the notes listener ran.
+		expect(told).toEqual([
+			[[[undefined, 1]], 1],
+			[[[1, 2]], 1],
+		]);
+		subscribed[0]!.stop();
+		await notes.put({ id: "n2", label: "a", rank: 1 }, context);
+		expect(told.length).toBe(2);
+		await host.close(context);
+	});
+
+	it("a transaction inside a listener rejects reentrant; a throwing listener is reported and removed, the commit stands", async () => {
+		const outcomes: Promise<string>[] = [];
+		let calls = 0;
+		const listen: Listen = (_changes, { self }) => {
+			calls++;
+			outcomes.push(
+				self
+					.tx(async () => null, context)
+					.then(
+						() => "committed",
+						(error: ChordError) => `${error.code}/${error.reason}`,
+					),
+			);
+			throw new Error("listener failed");
+		};
+		const subscribed: Subscribed = [];
+		const { host, errors } = await loaded((h) => serveNotes(h, listen, subscribed), { store: await memoryStore() });
+		const notes = await host.get(NoteStore, {}, context);
+		await notes.put({ id: "n1", label: "a", rank: 1 }, context);
+		expect(await Promise.all(outcomes)).toEqual(["invalid/reentrant"]);
+		expect(errors).toEqual([{ kind: "listener_error", error: new Error("listener failed") }]);
+		await notes.put({ id: "n2", label: "a", rank: 2 }, context);
+		expect(calls).toBe(1);
+		await host.close(context);
+	});
+
+	it("ends with its attempt: a restarted owner's old listener hears nothing, and its old cache refuses subscribing", async () => {
+		const told: string[] = [];
+		const subscribed: Subscribed = [];
+		const facet = (h: FacetHost) => serveNotes(h, (_changes, { index }) => told.push(`attempt ${index}`), subscribed);
+		const { host } = await loaded(facet, { store: await memoryStore() });
+		const notes = await host.get(NoteStore, {}, context);
+		const report = await host.reload([{ name: "@test/app", facet: defineFacet(facet) }], context);
+		expect(report.objects).toEqual([{ object: "app.notes", kind: "restarted" }]);
+		await flushed();
+		await notes.put({ id: "n1", label: "a", rank: 1 }, context);
+		// The first attempt's listener, staging's (never loaded, never told) and the successor's.
+		expect(subscribed.length).toBe(3);
+		expect(told).toEqual(["attempt 2"]);
+		expect(() => subscribed[0]!.notes.subscribe(() => {})).toThrow(/released|ended/);
+		await host.close(context);
+	});
+});
+
+describe("map", () => {
+	/** Schemas a record must hold exactly (type tests). */
+	const bare = obj({ id: str() });
+	const labelled = obj({ id: str(), label: opt(str()) });
+	const required = obj({ id: str(), label: str() });
+	const summarised = obj({ id: str(), summary: obj({ label: str() }) });
+	const listed = obj({ id: str(), labels: arr(obj({ label: str() })) });
+	const open = obj({ id: str(), extra: unknown() });
+	const briefOrFullSchema = union([
+		obj({ id: str(), kind: lit("brief") }),
+		obj({ id: str(), kind: lit("full"), draft: str() }),
+	]);
+	/** A record of a union: a brief one, or a full one with its draft. */
+	const briefOrFull = ({ id, label }: { readonly id: string; readonly label: string }) =>
+		label === "" ? { id, kind: "brief" as const } : { id, kind: "full" as const, draft: label };
+
+	/** Serves `NoteStore` with a cache of the owner's records of notes: each note's label, rank and body's length. */
+	function serveRecords(h: FacetHost, seen: { cache?: unknown; told: unknown[] }): void {
+		h.serve(NoteStore, (_, self: StoreSelf) => {
+			const notes = self.table(Notes);
+			const records = self.cache(notes, {
+				columns: ["id", "label", "rank", "body"],
+				map: ({ id, label, rank, body }) => ({ id, label, rank, length: body.text.length }),
+				intern: ["label"],
+				indexes: { byLabel: byEq("label") },
+			});
+			// Typed by map's result: its reads, its indexes' entries and its feed.
+			type Note = { id: string; label: string; rank: number; length: number };
+			expectTypeOf(records.get({ id: "n1" })).toEqualTypeOf<Note | undefined>();
+			expectTypeOf(records.index("byLabel").get("a").values().next().value).toEqualTypeOf<Note | undefined>();
+			records.subscribe((changes) => {
+				expectTypeOf(changes[0]!.after).toEqualTypeOf<Note | undefined>();
+				seen.told.push(changes.map(({ after }) => after));
+			});
+			// @ts-expect-error no index of that name
+			() => records.index("byRank");
+			// @ts-expect-error a json(...) column is read back only when listed
+			() => self.cache(notes, { map: ({ id, label, body }) => ({ id, label, body }) });
+			// @ts-expect-error an index over a field the record does not keep
+			() => self.cache(notes, { map: ({ id }) => ({ id }), indexes: { byLabel: byEq("label") } });
+			// @ts-expect-error a record without the key
+			() => self.cache(notes, { map: ({ label }) => ({ label }) });
+			// @ts-expect-error intern names text columns
+			() => self.cache(notes, { map: ({ id, rank }) => ({ id, rank }), intern: ["rank"] });
+			// @ts-expect-error str() ones: a json(...) column holding text is none
+			() => self.cache(notes, { columns: ["id", "tag"], map: ({ id, tag }) => ({ id, tag }), intern: ["tag"] });
+			// @ts-expect-error nor in a cache of rows
+			() => self.cache(notes, { columns: ["id", "tag"], intern: ["tag"] });
+			() =>
+				self.cache(notes, {
+					map: (row) => {
+						// @ts-expect-error map's row is read-only
+						row.label = "x";
+						return row;
+					},
+				});
+			// With a schema (to implement a cached member), the record holds exactly its fields, of its types.
+			() => {
+				const described = self.cache(notes, {
+					map: ({ id, label }) => ({ id, label }),
+					schema: obj({ id: str(), label: str() }),
+				});
+				expectTypeOf(described.get({ id: "n1" })).toEqualTypeOf<{ id: string; label: string } | undefined>();
+			};
+			// @ts-expect-error a field the schema lacks
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, label }), schema: obj({ id: str() }) });
+			// @ts-expect-error one through a spread
+			() => self.cache(notes, { map: (row) => ({ ...row }), schema: obj({ id: str() }) });
+			// @ts-expect-error a field the record lacks
+			() => self.cache(notes, { map: ({ id }) => ({ id }), schema: obj({ id: str(), label: str() }) });
+			// @ts-expect-error a field of another type
+			() => self.cache(notes, { map: ({ id, rank }) => ({ id, rank }), schema: obj({ id: str(), rank: str() }) });
+			// An optional field, present on some records: fits; one the record never holds: fits too.
+			() =>
+				self.cache(notes, {
+					map: ({ id, label }) => ({ id, ...(label === "" ? {} : { label }) }),
+					schema: labelled,
+				});
+			() => self.cache(notes, { map: ({ id }) => ({ id }), schema: labelled });
+			() =>
+				// @ts-expect-error a field on some records that the schema lacks
+				self.cache(notes, { map: ({ id, label }) => ({ id, ...(label === "" ? {} : { label }) }), schema: bare });
+			// @ts-expect-error one member of a union holding a field the schema lacks
+			() => self.cache(notes, { map: briefOrFull, schema: obj({ id: str(), kind: str() }) });
+			// The union fits a schema that is a union of its members.
+			() => self.cache(notes, { map: briefOrFull, schema: briefOrFullSchema });
+			// @ts-expect-error a nested object holding a field the schema lacks
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, summary: { label, rank: 1 } }), schema: summarised });
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, summary: { label } }), schema: summarised });
+			// @ts-expect-error an array's elements holding a field the schema lacks
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, labels: [{ label, rank: 1 }] }), schema: listed });
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, labels: [{ label }] }), schema: listed });
+			// @ts-expect-error a field the schema requires that the record only ever holds as undefined
+			() => self.cache(notes, { map: ({ id }) => ({ id, label: undefined }), schema: required });
+			// @ts-expect-error the same, nested
+			() => self.cache(notes, { map: ({ id }) => ({ id, summary: { label: undefined } }), schema: summarised });
+			// An unrestricted field (`unknown()`) takes any value: text, an object, an array.
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, extra: label }), schema: open });
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, extra: { label } }), schema: open });
+			() => self.cache(notes, { map: ({ id, label }) => ({ id, extra: [label] }), schema: open });
+			() =>
+				self.cache(notes, {
+					// @ts-expect-error a field the schema requires that the record holds only sometimes
+					map: ({ id, label }) => ({ id, ...(label === "" ? {} : { label }) }),
+					schema: required,
+				});
+			seen.cache = records;
+			return {
+				put: async ({ id, label, rank }, ctx) => {
+					await self.tx(async (tx) => tx.put(notes, { id, label, rank, body: { text: "hello" } }), ctx);
+					return null;
+				},
+			};
+		});
+	}
+
+	it("keeps the owner's records, typed by map: its reads, its indexes and its feed", async () => {
+		const seen: { cache?: unknown; told: unknown[] } = { told: [] };
+		const { host } = await loaded((h) => serveRecords(h, seen), { store: await memoryStore() });
+		const notes = await host.get(NoteStore, {}, context);
+		await notes.put({ id: "n1", label: "a", rank: 1 }, context);
+		const record = { id: "n1", label: "a", rank: 1, length: 5 };
+		const cache = seen.cache as CachedTable<CachedRow, object>;
+		expect(cache.get({ id: "n1" })).toEqual(record);
+		expect([...cache.index("byLabel").get("a").values()]).toEqual([record]);
+		expect(seen.told).toEqual([[record]]);
 		await host.close(context);
 	});
 });

@@ -4,9 +4,9 @@
 // ERNDL-1290; `OneThing`: a kind's one thing), `Gives` (what a workspace gives one caller, what every thing's admission
 // derives from), the registry the store hands its access index to admissions through (`AccessHandles`, decision 84),
 // the kinds' and workspace kinds' data and their hooks (`ThingKinds`, `WorkspaceKinds`, `KindHooks`), the interfaces'
-// owner registrations (`ThingInterfaces`), the sign-ins of removed persons (`SignOuts`), and for kinds whose calls or
-// streams name another thing what a workspace gives a caller (`givesTo`) and a stream's hold on it (`abortWhen`,
-// `abortWhenLost`).
+// owner registrations (`ThingInterfaces`), the sign-ins of removed persons (`SignOuts`), whether a caller is an owner
+// (`OwnerAccess`, behind `admitOwner`), and for kinds whose calls or streams name another thing what a workspace gives
+// a caller (`givesTo`) and a stream's hold on it (`abortWhen`, `abortWhenLost`).
 
 import {
 	arr,
@@ -17,6 +17,7 @@ import {
 	defineRegistry,
 	type FollowObserver,
 	int,
+	lit,
 	local,
 	map,
 	method,
@@ -44,6 +45,32 @@ import type { InterfaceIdentity } from "./interface.ts";
 import type { KindInfo } from "./kind.ts";
 import { Makes } from "./makes.ts";
 import { AppInfo, Without, type WorkspaceKindInfo } from "./workspace.ts";
+
+/**
+ * What redeeming an invite link did (`InviteWrites.redeem`): refused (nothing written); a person signed in already put
+ * in (`joined`); a new person made and put in, or the one a one-use link made before whose sign-in is not issued yet
+ * (`made`; `several`: the link is for several uses, so there is nothing to spend).
+ */
+export const Redeemed = union([
+	obj({ kind: lit("refused") }),
+	obj({ kind: lit("joined"), workspace: str() }),
+	obj({ kind: lit("made"), person: str(), name: str(), workspace: str(), several: bool() }),
+]);
+
+/** What redeeming an invite link did (see `Redeemed`). */
+export type Redeemed = Static<typeof Redeemed>;
+
+/** Whether spending a one-use link was this completion's (`spent`), or not (`lost`: its sign-in must not stand). */
+export const Spent = union([obj({ kind: lit("spent") }), obj({ kind: lit("lost") })]);
+
+/** Whether spending a one-use link was this completion's (see `Spent`). */
+export type Spent = Static<typeof Spent>;
+
+/**
+ * Where an invite link points (`Workspace.invite` answers it, the secret after `#`): the sign-in plugin's `invite`
+ * provider serves it.
+ */
+export const INVITE_PATH = "/_p4/sign-in/invite/";
 
 /** A thing: its id, kind, name, own default view (`""`: none), maker, link count. */
 export const ThingRow = obj({
@@ -306,11 +333,13 @@ export const ThingsStore = local("things.store", {
 		 */
 		setTicks: method(obj({ source: Source, ticks: arr(TickInput) })),
 		/**
-		 * One cell (item 112): every row of `party`'s `tick` on `thing` written in `workspace`, whatever its source, is
-		 * replaced by one row of `source` (`gives` true or false), or none (`gives` left out).
+		 * One cell (item 112, target §11): the manual row of `party`'s `tick` on `thing` written in `workspace`, given or
+		 * withheld (`gives`), or gone (`gives` left out); every other source's rows of the cell stay. With `caller` (a
+		 * person's or an agent's `Workspace.setTick`), checked in the write's operation: `thing` is the workspace or
+		 * available there.
 		 */
 		setTick: method(
-			obj({ workspace: str(), thing: str(), party: Party, tick: str(), gives: opt(bool()), source: Source }),
+			obj({ workspace: str(), thing: str(), party: Party, tick: str(), gives: opt(bool()), caller: opt(Caller) }),
 		),
 		/**
 		 * Puts a person, a group or one session's agent into a workspace. With `caller` (a person's or an agent's
@@ -341,6 +370,36 @@ export const ThingsStore = local("things.store", {
 		removeFromGroup: method(obj({ group: str(), person: str(), source: Source })),
 		/** Takes `person` out of `group`: every row of theirs there but a provider's and a share's (theirs to rewrite). */
 		removeMember: method(obj({ group: str(), person: str() })),
+		/**
+		 * Writes an invite link into `workspace` (target §10; see `Workspace.invite`) made by `by` (a person or an agent,
+		 * kept to check again at redemption; or an automated source); answers `<invite>.<secret>`. With `caller` (a
+		 * person's or an agent's `Workspace.invite`), the group's manager check is asked in the write's operation.
+		 */
+		createInvite: method(
+			obj({
+				workspace: str(),
+				name: str({ min: 1, max: 200 }),
+				role: oneOf("member", "guest"),
+				uses: opt(oneOf("one", "several")),
+				expires: opt(int({ min: 0 })),
+				group: opt(str()),
+				by: Source,
+				caller: opt(Caller),
+			}),
+			str(),
+		),
+		/**
+		 * Redeems invite link `link` (`<invite>.<secret>`) for signed-in person `person`, or for a new person: rechecked
+		 * in the write's operation (its maker's Manage people there, its group's manager check), then put in as it says.
+		 * Answers `refused`, `joined` (the signed-in person), or `made` (the new person; for a one-use link the same one
+		 * again until `spendInvite`).
+		 */
+		redeemInvite: method(obj({ link: str({ max: 1000 }), person: opt(str()) }), Redeemed),
+		/**
+		 * Spends one-use link `link`, marked with new person `person`, once their sign-in is issued: `spent` for the one
+		 * completion that removes it, `lost` for any other (its sign-in must not stand).
+		 */
+		spendInvite: method(obj({ link: str({ max: 1000 }), person: str() }), Spent),
 		/** The machine's owner, the person made at the store's first start: whom the owner link signs in as. */
 		machineOwner: method(obj({}), PersonName),
 		/**
@@ -544,6 +603,16 @@ export type SignOut = (persons: readonly string[], context: Context) => Promise<
 
 /** The one `SignOut` (the sign-in plugin's): the first by plugin name. */
 export const SignOuts = defineRegistry<SignOut, SignOut | undefined>("things.sign-outs", { version: 1 });
+
+/**
+ * Whether caller `caller` (a caller key) has the owner flag now: a person whose row has it (several persons may), read
+ * live from the things store; never a session's agent or the server. What `admitOwner` derives from. Server code only.
+ */
+export const OwnerAccess = local("things.owner-access", {
+	version: 1,
+	params: { caller: str() },
+	members: { owner: bool() },
+});
 
 /**
  * What caller `caller` (a caller key) may do with group `group` (target §10): `change` its members (the manager check),

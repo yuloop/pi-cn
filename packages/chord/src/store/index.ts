@@ -5,12 +5,18 @@
 export type { ArchiveManifest, ArchivePart } from "./archive.ts";
 export { type Backend, sqliteBackend } from "./backend.ts";
 export type {
+	CachedChange,
 	CachedIndex,
 	CachedOrdered,
+	CachedRead,
 	CachedRowOf,
 	CachedTable,
 	CachedTableOf,
 	CacheSpec,
+	ExactlyTheSchema,
+	FitsExactly,
+	MappedSpec,
+	MappedTableOf,
 } from "./cache.ts";
 export type { CheckRead, CheckResult, FactRead } from "./cache-check.ts";
 export type { CachedRow, RowKey } from "./cache-index.ts";

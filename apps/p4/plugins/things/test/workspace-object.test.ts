@@ -135,6 +135,7 @@ describe("who is let in", () => {
 				parent: { kind: "aboveUnnamed" },
 				archived: { kind: "no" },
 				app: null,
+				view: null,
 				showsThings: true,
 				showsPeople: true,
 			});
@@ -345,6 +346,24 @@ describe("unlinking, hiding, renaming", () => {
 		assert.equal(line?.showsThings, false);
 	});
 
+	it("Opens with: a workspace's view, set on its parent, reaches its holders' `info.view`; `\"\"` clears it to null", async () => {
+		const team = await plain(pi, "Team");
+		const inner = await plain(team, "Inner");
+		const ada = await person("Ada", team);
+		await give(team, ada.party, ["rename"]);
+		await holding(ada.principal, inner, async (held, ctx) => {
+			assert.equal(held.info.value.view, null, "none at first");
+			await holding(ada.principal, team, async (parent, inside) => {
+				await parent.setView!({ thing: inner, view: "test.area.full" }, inside);
+			});
+			await until(held.info, (info) => info.view === "test.area.full", within("the view", ctx));
+			await holding(ada.principal, team, async (parent, inside) => {
+				await parent.setView!({ thing: inner, view: "" }, inside);
+			});
+			await until(held.info, (info) => info.view === null, within("cleared", ctx));
+		});
+	});
+
 	it("a rename of the workspace reaches its holders' `info`", async () => {
 		const team = await plain(pi, "Team");
 		const ada = await person("Ada", team);
@@ -428,6 +447,75 @@ describe("the people calls (Manage people)", () => {
 		});
 		const [line] = (await store.workspaces.one.page({ workspace: family }, 1, context)).items;
 		assert.equal(line?.showsPeople, false);
+	});
+});
+
+describe("setting a cell (`setTick`, Manage ticks)", () => {
+	it("is given by Manage ticks only, and writes the cell's manual row on a thing here, from above or the workspace", async () => {
+		const family = await plain(pi, "Family");
+		const shop = await plain(family, "Weekly shop");
+		const anna = await person("Anna", family);
+		const leo = await person("Leo", family);
+		const groceries = await store.make(
+			{ kind: Board.name, name: "Groceries", workspace: family, input: {}, by: BY },
+			context,
+		);
+		await holding(anna.principal, family, async (ref) => {
+			assert.equal(ref.setTick, undefined, "no Manage ticks: no setTick");
+		});
+		await give(family, anna.party, ["manageTicks"]);
+		await give(shop, anna.party, ["manageTicks"]);
+		await holding(anna.principal, family, async (ref, ctx) => {
+			await until(ref.state, () => ref.setTick !== undefined, within("Manage ticks", ctx));
+			await ref.setTick!({ thing: groceries, party: leo.party, tick: "draw", value: "withheld" }, ctx);
+			await ref.setTick!({ thing: family, party: leo.party, tick: "link", value: "given" }, ctx);
+		});
+		await holding(anna.principal, shop, async (ref, ctx) => {
+			await until(ref.state, () => ref.setTick !== undefined, within("Manage ticks below", ctx));
+			await assert.rejects(
+				ref.setTick!({ thing: groceries, party: leo.party, tick: "draw", value: "given" }, ctx),
+				/not linked in/,
+				"below the link only withholding",
+			);
+			await ref.setTick!({ thing: groceries, party: { kind: "agents" }, tick: "draw", value: "withheld" }, ctx);
+		});
+		const manual = w.rows("ticks").filter((row) => row.sourceKey === "manual");
+		assert.deepEqual(
+			manual.map((row) => `${row.workspace === family ? "family" : "shop"}:${row.tick}:${row.gives}`).sort(),
+			["family:draw:0", "family:link:1", "shop:draw:0"],
+		);
+		await holding(anna.principal, family, async (ref, ctx) => {
+			await until(ref.state, () => ref.setTick !== undefined, within("Manage ticks", ctx));
+			await ref.setTick!({ thing: groceries, party: leo.party, tick: "draw", value: "none" }, ctx);
+		});
+		assert.equal(w.rows("ticks").filter((row) => row.sourceKey === "manual").length, 2);
+	});
+
+	it("refuses a thing that is not here (hidden here, or linked elsewhere only), checked in the write's operation", async () => {
+		const family = await plain(pi, "Family");
+		const shop = await plain(family, "Weekly shop");
+		const club = await plain(pi, "Club");
+		const anna = await person("Anna", shop);
+		const groceries = await store.make(
+			{ kind: Board.name, name: "Groceries", workspace: family, input: {}, by: BY },
+			context,
+		);
+		const elsewhere = await store.make(
+			{ kind: Board.name, name: "Club board", workspace: club, input: {}, by: BY },
+			context,
+		);
+		await store.setSwitch({ workspace: shop, item: { kind: "thing", thing: groceries }, shown: false }, context);
+		await give(shop, anna.party, ["manageTicks"]);
+		await holding(anna.principal, shop, async (ref, ctx) => {
+			await until(ref.state, () => ref.setTick !== undefined, within("Manage ticks", ctx));
+			for (const thing of [groceries, elsewhere]) {
+				await assert.rejects(
+					ref.setTick!({ thing, party: anna.party, tick: "draw", value: "withheld" }, ctx),
+					/not available in/,
+				);
+			}
+		});
+		assert.equal(w.rows("ticks").filter((row) => row.sourceKey === "manual").length, 0);
 	});
 });
 
