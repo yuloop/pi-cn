@@ -54,6 +54,100 @@ export function useEvents(member: any, listener: any): void {
 }`;
 }
 
+/** Home's several views (ERNDL-1254's polish): the order, the pinned address, `HomeDefault`, the registry. */
+const HOME_VIEWS: readonly Mutation[] = [
+	{
+		rule: "ERNDL-1254 home: the address's view wins over the install's default",
+		file: `${T}/view-order.ts`,
+		find: "const asked = byId(facts.asked);",
+		replace: "const asked = byId(facts.installDefault ?? facts.asked);",
+		tests: [`${T}/test/view-order.test.ts`],
+	},
+	{
+		rule: "ERNDL-1254 home: an install's default no home view has is skipped",
+		file: `${T}/view-order.ts`,
+		find: "const entry = byId(facts.installDefault) ?? facts.views.values().next().value?.value;",
+		replace:
+			"const entry = facts.installDefault === null ? facts.views.values().next().value?.value : byId(facts.installDefault);",
+		tests: [`${T}/test/view-order.test.ts`],
+	},
+	{
+		rule: "ERNDL-1254 home: a valid asked view decides while the install's default loads",
+		file: `${T}/view-order.ts`,
+		find: 'if (asked !== undefined) return { kind: "shown", entry: asked };\n\tif (facts.installDefault === undefined) return LOADING;',
+		replace:
+			'if (facts.installDefault === undefined) return LOADING;\n\tif (asked !== undefined) return { kind: "shown", entry: asked };',
+		tests: [`${T}/test/view-order.test.ts`],
+	},
+	{
+		rule: "ERNDL-1254 home: each step of home's order is one keyed read of the home views",
+		file: `${T}/view-order.ts`,
+		find: "facts.views.get(id)?.value",
+		replace: "[...facts.views.values()].find(({ value }) => value.view === id)?.value",
+		tests: [`${T}/test/view-order.test.ts`],
+	},
+	{
+		rule: "ERNDL-1254 home: useViewOrder takes an owner of either kind (types)",
+		file: `${T}/use-view-order.ts`,
+		find: "export function useViewOrder(owner: ViewOwner | undefined, options: ViewAsked): ViewPick | HomeShowing;",
+		replace: "",
+		tests: [`${T}/test/use-view-order.test.ts`],
+		types: true,
+	},
+	{
+		rule: "ERNDL-1254 home: the resolved home view is written into the address",
+		file: `${T}/page-view.ts`,
+		find: 'if (route.view !== pick.entry.view) return { kind: "replace", path: homePath(route.piece, pick.entry.view) };',
+		replace: "",
+		tests: [`${T}/test/page-view.test.ts`],
+		fails: "/?view=test-app.home",
+	},
+	{
+		rule: "ERNDL-1254 home: the piece is kept when the home view is written in",
+		file: `${T}/page-view.ts`,
+		find: "path: homePath(route.piece, pick.entry.view)",
+		replace: "path: homePath([], pick.entry.view)",
+		tests: [`${T}/test/page-view.test.ts`],
+		fails: "/w.x?view=test-app.home",
+	},
+	{
+		rule: "ERNDL-1254 home: the install's default is held for the page's life",
+		file: `${T}/web.tsx`,
+		find: "pageHold(self, HomeDefaultHold);",
+		replace: "void HomeDefaultHold;",
+		tests: ["plugins/chrome/test/frame.test.ts"],
+	},
+	{
+		rule: "ERNDL-1254 HomeDefault: only an owner is granted set",
+		file: `${T}/home-default-object.ts`,
+		find: "(owner ? OWNER : PERSON)",
+		replace: "(owner ? OWNER : OWNER)",
+		tests: [`${T}/test/home-default-object.test.ts`],
+	},
+	{
+		rule: "ERNDL-1254 HomeDefault: a session's agent and the server are refused",
+		file: `${T}/home-default-object.ts`,
+		find: 'if (principal.kind !== "person") return constant(NOT_A_PERSON);',
+		replace: "",
+		tests: [`${T}/test/home-default-object.test.ts`],
+	},
+	{
+		rule: "ERNDL-1254 HomeDefault: setView takes a view id's characters only",
+		file: `${T}/home-default.ts`,
+		find: "str({ pattern: VIEW_ID_PATTERN })",
+		replace: "str()",
+		tests: [`${T}/test/home-default-object.test.ts`],
+	},
+	{
+		rule: "ERNDL-1254 homeView: home views are kept by id, a second of one id reported",
+		file: `${T}/views.ts`,
+		find: "host.serve(HomeViews, { compose: (table, { report }) => collectedByKey(table, (entry) => entry.view, report) });",
+		replace:
+			"host.serve(HomeViews, { compose: (table) => new Map(table.flatMap(({ value, plugin }) => value.map((entry) => [entry.view, { value: entry, plugin }] as const))) });",
+		tests: [`${T}/test/thing-page.test.ts`],
+	},
+];
+
 /** The moved-in page hooks' rules, each undone (ERNDL-1271). */
 const MOVED_IN: readonly Mutation[] = [
 	{
@@ -330,6 +424,74 @@ const MOVED_IN: readonly Mutation[] = [
 		replace: "\t\t[write, run, list],\n\t);",
 		tests: [HOOKS.rows],
 		fails: "only the new row renders",
+	},
+];
+
+/** The components' browser tests of their phone or desktop form: run with `P4_BROWSER_TESTS=1`. */
+const FORM = {
+	settings: `${T}/test/settings-view.test.ts`,
+	whoMay: `${T}/test/share-and-ticks.test.ts`,
+	what: `${T}/test/what-is-here.test.ts`,
+	who: `${T}/test/who-is-here.test.ts`,
+};
+
+/** The components' phone or desktop form, taken from the viewport (ERNDL-1311's polish), each rule undone. */
+const BY_VIEWPORT: readonly Mutation[] = [
+	{
+		rule: "ERNDL-1311 polish: the Settings view opens every section on a desktop, only the first on a phone",
+		file: `${T}/settings-view.tsx`,
+		find: "const open = chosen ?? (first === true || !narrow);",
+		replace: "const open = chosen ?? (first === true || narrow);",
+		tests: [FORM.settings],
+		fails: "every section opened, however briefly",
+	},
+	{
+		rule: "ERNDL-1311 polish: Who may draws cards on a phone, the table on a desktop",
+		file: `${T}/share-and-ticks.tsx`,
+		find: '(layout ?? (narrow ? "cards" : "table"))',
+		replace: '(layout ?? "table")',
+		tests: [FORM.whoMay],
+		fails: '[data-things-who-may=\\"cards\\"] [data-things-line=\\"everyone\\"]',
+	},
+	{
+		rule: "ERNDL-1311 polish: Who may's Make grants open in a sheet on a phone",
+		file: `${T}/share-and-ticks.tsx`,
+		find: "if (narrow || sheet.isOpen(MAKE_SHEET))",
+		replace: "if (sheet.isOpen(MAKE_SHEET))",
+		tests: [FORM.whoMay],
+		fails: '[data-sheet-frame=\\"drawer\\"] [data-things-make-grant=\\"@make:*\\"]',
+	},
+	{
+		rule: "ERNDL-1311 polish: an open Make sheet stays a sheet as the viewport widens",
+		file: `${T}/share-and-ticks.tsx`,
+		find: "if (narrow || sheet.isOpen(MAKE_SHEET))",
+		replace: "if (narrow)",
+		tests: [FORM.whoMay],
+		fails: '[data-sheet-frame=\\"modal\\"] [data-things-make-grant=\\"@make:*\\"]',
+	},
+	{
+		rule: "ERNDL-1311 polish: a sheet is a full-screen drawer on a phone, by the viewport",
+		file: `${T}/sheet-frame.tsx`,
+		find: "const narrow = useNarrowViewport();",
+		replace: "const narrow = false;",
+		tests: [FORM.whoMay],
+		fails: '[data-sheet-frame=\\"drawer\\"]',
+	},
+	{
+		rule: "ERNDL-1311 polish: What is here's rows take the phone's look on a phone",
+		file: `${T}/what-is-here.tsx`,
+		find: "const narrow = useNarrowViewport();",
+		replace: "const narrow = false;",
+		tests: [FORM.what],
+		fails: '[data-things-row=\\"a\\"][data-narrow]',
+	},
+	{
+		rule: "ERNDL-1311 polish: Who is here's rows take the phone's look on a phone",
+		file: `${T}/who-is-here.tsx`,
+		find: "const narrow = useNarrowViewport();",
+		replace: "const narrow = false;",
+		tests: [FORM.who],
+		fails: '[data-things-party=\\"group/kids\\"][data-narrow]',
 	},
 ];
 
@@ -1995,6 +2157,8 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: [`${T}/test/thing-as.test.ts`],
 	},
 	...MOVED_IN,
+	...BY_VIEWPORT,
+	...HOME_VIEWS,
 ];
 
 await mutate(MUTATIONS);

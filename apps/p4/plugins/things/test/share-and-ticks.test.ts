@@ -1,16 +1,19 @@
 // Who may (`share-and-ticks.tsx`, `who-may-page.ts`) in a browser over the things fixtures: each cell's look (✓, ✕, a
 // greyed ✓, empty, locked), a click writing the cell's first `next` value through the real `Workspace.setTick` (the
-// manual row lands in the store), a cell with nothing offered not clickable; the table on a wide container, cards on a
-// narrow one (a phone, the Share dialog's); the Make column reading All, Some or None and opening its grants; a party added through
-// the picker gets a line. `toggle`'s value from a cell (`toggled`). Browser cases skipped without
-// `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
+// manual row lands in the store), a cell with nothing offered not clickable; by the viewport the table on a desktop and
+// cards on a phone, also in the Share dialog, from the first render (every layout drawn recorded, both widths, light
+// and dark), following the viewport across 48rem; the Make column reading All, Some or None and opening its grants (a
+// sheet on a phone, one opened staying shown across a rotation where cards are chosen, one Back closing it); a party
+// added through the picker gets a line. `toggle`'s value from a cell (`toggled`). Browser
+// cases skipped without `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import type { Cell, Column, Line } from "@earendil-works/p4/v1";
-import { BROWSER_SKIP, DESKTOP, PHONE } from "@earendil-works/p4/v1/testing";
+import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS } from "@earendil-works/p4/v1/testing";
 import { toggled } from "../who-may-page.ts";
-import { onEveryPage, type PageWorld, pageWorld } from "./page-world.ts";
+import { attributeValues, LOOKS, onEveryPage, type PageWorld, pageWorld, recordAttribute } from "./page-world.ts";
 
 const cell = (look: Cell["look"], next: Cell["next"], fields: Partial<Cell> = {}): Cell => ({
 	local: look === "given" ? "given" : look === "withheld" ? "withheld" : "none",
@@ -180,17 +183,73 @@ describe("Who may on the page", { skip: BROWSER_SKIP }, () => {
 		}
 	});
 
-	it("its own width decides, not the viewport's: in the Share dialog on a desktop it shows cards", async () => {
+	it("the viewport decides, also in the Share dialog: the table on a desktop, following the page to cards on a phone's width", async () => {
 		const w = await pageWorld({ ticks: ["manageTicks"], viewport: DESKTOP });
 		try {
 			await whoMay(w);
 			await w.probe("manage-share", { t: w.team });
-			await w.shows(`[data-things-manage="share"] [data-things-who-may="cards"]`);
+			await w.shows(`[data-things-manage="share"] [data-things-who-may="table"] [data-things-line="everyone"]`);
+			await w.page.browser.size(PHONE);
+			await w.shows(`[data-sheet-frame="drawer"] [data-things-who-may="cards"] [data-things-line="everyone"]`);
 		} finally {
 			await w.close();
 		}
 	});
 });
+
+describe("Who may's layout by the viewport", { skip: BROWSER_SKIP }, () => {
+	for (const { viewport, colorScheme } of LOOKS) {
+		const look = `${viewport.phone ? "phone" : "desktop"}, ${colorScheme}`;
+		const layout = viewport.phone ? "cards" : "table";
+		it(`the Share dialog only ever draws ${layout}, from its first render (${look})`, async () => {
+			const w = await pageWorld({ ticks: ["manageTicks"], viewport, colorScheme });
+			try {
+				await whoMay(w);
+				await recordAttribute(w.page, "data-things-who-may");
+				await w.probe("manage-share", { t: w.team });
+				await w.shows(
+					`[data-things-manage="share"] [data-things-who-may="${layout}"] [data-things-line="everyone"]`,
+				);
+				assert.deepEqual(await attributeValues(w.page, "data-things-who-may"), [layout], "every layout drawn");
+				await w.page.browser.settled("[data-sheet-frame]");
+				await w.page.browser.screenshot(join(SHOTS, `who-may-layout-${look.replace(", ", "-")}.png`));
+				assert.deepEqual(w.page.browser.errors, []);
+			} finally {
+				await w.close();
+			}
+		});
+	}
+});
+
+describe("Who may's Make grants across a rotation", { skip: BROWSER_SKIP }, () => {
+	// Astra, rw-1311v round 1: cards a caller chose stay as the viewport widens, and their open sheet hid with its entry
+	// still current, so Back was spent on a sheet nobody saw.
+	it("with cards chosen, an open Make sheet stays shown as the viewport widens, and one Back closes it", async () => {
+		const w = await pageWorld({ ticks: ["manageTicks"], viewport: PHONE });
+		try {
+			await whoMay(w);
+			await w.probe("who-may-cards", { t: w.team });
+			await w.shows(`[data-things-who-may="cards"] [data-things-make="everyone"]`);
+			const base = (await w.page.browser.history()).index;
+			await w.page.browser.click(`[data-things-make="everyone"]`);
+			await w.shows(`[data-sheet-frame="drawer"] [data-things-make-grant="@make:*"]`);
+			await w.page.browser.size({ ...DESKTOP, width: 768 });
+			await w.shows(`[data-sheet-frame="modal"] [data-things-make-grant="@make:*"]`);
+			await w.page.browser.back();
+			await w.page.browser.wait(`document.querySelector("[data-sheet-frame]") === null`);
+			assert.equal((await w.page.browser.history()).index, base, "one Back: the entry under the sheet");
+			await w.page.browser.size({ ...PHONE, width: 767 });
+			await w.page.browser.evaluate(FRAMES);
+			assert.ok(await w.gone("[data-sheet-frame]"), "closed: not shown again");
+			assert.deepEqual(w.page.browser.errors, []);
+		} finally {
+			await w.close();
+		}
+	});
+});
+
+/** A page expression settled once two more animation frames have run. */
+const FRAMES = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))";
 
 describe("Who may on every page", { skip: BROWSER_SKIP }, () => {
 	onEveryPage("who-may", async (w) => {

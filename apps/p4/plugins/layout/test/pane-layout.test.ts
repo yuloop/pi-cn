@@ -3,16 +3,21 @@
 // to a group's edge splits that group, in its own layout only; a tab dragged out over the outer layout changes neither;
 // a drag from outside a layout is taken where the host accepts outside drops; the close menu's "Close others" and a
 // middle click close through the host ("Close to the right" offered only with a tab to the right); an overflowing tab
-// bar's "+n" menu lists the hidden tabs and shows one picked, both picks moving the history only once their menu is
-// gone. A drag changes the arrangement only: dragging the focused tab or another one to a group's edge adds no history
-// entry and keeps the focus (the address). A bar reads each pane a bounded number of times, however many tabs it has.
-// Skipped without `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
+// bar's "+n" menu lists the hidden tabs and shows one picked, the pick one push in its click ("Close others" keeping
+// the focused tab moves nothing). A drag changes the arrangement only: dragging the focused tab or another one to a
+// group's edge adds no history entry and keeps the focus (the address). A bar reads each pane a bounded number of
+// times, however many tabs it has. Its form is the viewport's: only ever chips on a phone and splits on a desktop,
+// from the first render (every form recorded; light and dark), following the viewport across 48rem; a pane's body is
+// the query container of the view in it (a view's `@container` rule follows its pane, in both forms). Skipped without
+// `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type Source } from "@earendil-works/p4/v1";
-import { BROWSER_SKIP, DESKTOP, type OpenedPage, openPage } from "@earendil-works/p4/v1/testing";
+import { BROWSER_SKIP, DESKTOP, type OpenedPage, openPage, PHONE, SHOTS } from "@earendil-works/p4/v1/testing";
 import { ThingsStore } from "../../things/contract.server.ts";
+import { attributeValues, LOOKS, recordAttribute } from "../../things/test/page-world.ts";
 import { at, historyMoves, paging, recordHistory } from "../../things/test/test-app-page.ts";
 
 const BY: Source = { kind: "plugin", plugin: "test" };
@@ -107,14 +112,11 @@ describe("nested pane layouts", { skip: BROWSER_SKIP }, () => {
 			const hidden = await page.browser.evaluate<string>(
 				`document.querySelector("[data-pane-hidden]").dataset.paneHidden`,
 			);
+			const before = (await historyMoves(page)).length;
 			await page.browser.click(`[data-pane-hidden="${hidden}"]`);
 			await page.browser.wait(`location.pathname === ${JSON.stringify(`/w/${A}/${hidden}~test-app.wide`)}`);
 			await page.browser.wait(`document.querySelector('[data-pane-tab="${hidden}"][data-active]') !== null`);
-			// Mario on his phone, ERNDL-1271: a pick moves the history once the menu is gone from the page.
-			assert.deepEqual(
-				(await historyMoves(page)).filter((move) => move.popup),
-				[],
-			);
+			assert.deepEqual((await historyMoves(page)).slice(before), ["pushState"]);
 		});
 	});
 
@@ -131,14 +133,12 @@ describe("nested pane layouts", { skip: BROWSER_SKIP }, () => {
 				),
 				false,
 			);
+			const before = (await historyMoves(page)).length;
 			await page.browser.evaluate(
 				`[...document.querySelectorAll("[data-pane-menu='p1'] [role='menuitem']")].find((item) => item.textContent === "Close others").click()`,
 			);
 			await page.browser.wait(`document.querySelector("[data-items] [data-pane-tab='p2']") === null`);
-			assert.deepEqual(
-				(await historyMoves(page)).filter((move) => move.popup),
-				[],
-			);
+			assert.deepEqual((await historyMoves(page)).slice(before), [], "the focused tab stays: no move");
 			// The last tab has none to its right.
 			await page.browser.evaluate(
 				`(() => { const tab = document.querySelector("[data-items] [data-pane-tab='p1']"); const r = tab.getBoundingClientRect(); tab.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 4, clientY: r.top + 4 })); })()`,
@@ -190,6 +190,66 @@ describe("a drag and the history", { skip: BROWSER_SKIP }, () => {
 			}
 		});
 	});
+});
+
+describe("the layout's form by the viewport", { skip: BROWSER_SKIP }, () => {
+	for (const { viewport, colorScheme } of LOOKS) {
+		const form = viewport.phone ? "chips" : "split";
+		const look = `${viewport.phone ? "phone" : "desktop"}, ${colorScheme}`;
+		it(`is only ever ${form} on a ${look}, from its first render`, async () => {
+			await paging(
+				"anna",
+				async (page, { C }) => {
+					await recordAttribute(page, "data-form");
+					await page.open(`/w/${C}/p1?view=test-app.items`);
+					const shown = viewport.phone ? `[data-pane-chip="p1"]` : `[data-pane-tab="p1"]`;
+					await page.browser.wait(`document.querySelector('[data-items] ${shown}') !== null`);
+					assert.deepEqual(await attributeValues(page, "data-form"), [form], "every form the layout took");
+					await page.browser.screenshot(join(SHOTS, `pane-layout-form-${look.replace(", ", "-")}.png`));
+				},
+				{ viewport, colorScheme },
+			);
+		});
+	}
+
+	it("follows the viewport across 48rem: a desktop's splits turn to chips on a phone's width, and back", async () => {
+		await paging("anna", async (page, { C }) => {
+			await page.open(`/w/${C}/p1?view=test-app.items`);
+			await page.browser.wait(`document.querySelector('[data-items] [data-form="split"]') !== null`);
+			await page.browser.size(PHONE);
+			await page.browser.wait(
+				`document.querySelector('[data-items] [data-form="chips"] [data-pane-chip="p1"]') !== null`,
+			);
+			await page.browser.size(DESKTOP);
+			await page.browser.wait(
+				`document.querySelector('[data-items] [data-form="split"] [data-pane-tab="p1"]') !== null`,
+			);
+		});
+	});
+});
+
+describe("a pane as the query container of its view", { skip: BROWSER_SKIP }, () => {
+	// Opus, rw-1311v round 1: a view's `@container` rule resolved against the whole grid, not its pane.
+	for (const viewport of [DESKTOP, PHONE])
+		it(`a view's container query follows its pane's width, not the grid's (${viewport.phone ? "chips" : "splits"})`, async () => {
+			await paging(
+				"anna",
+				async (page, { C }) => {
+					await page.open(`/w/${C}/p1?view=test-app.items`);
+					await page.browser.wait(`document.querySelector("[data-items] [data-pane-body] [data-item]") !== null`);
+					const seen = await page.browser.evaluate(`(() => {
+						const sheet = new CSSStyleSheet();
+						sheet.replaceSync("[data-items] [data-pane-body] { width: 200px; flex: none; }"
+							+ " @container (width > 600px) { [data-items] [data-item] { --seen: wide; } }"
+							+ " @container (width < 300px) { [data-items] [data-item] { --seen: pane; } }");
+						document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+						return getComputedStyle(document.querySelector("[data-items] [data-item]")).getPropertyValue("--seen");
+					})()`);
+					assert.equal(seen, "pane", "the query follows the pane");
+				},
+				{ viewport },
+			);
+		});
 });
 
 /** What the page runs before its own scripts: every keyed read of a pane `cost-<i>` counted (`paneReads`). */

@@ -228,7 +228,10 @@ sealed class PageHost : IPageView
 	public void Trust(Uri? origin) => bridge!.Trust(origin);
 
 	/// <inheritdoc/>
-	public long? AskForReady() => bridge!.Show();
+	public long? TakeNumber() => bridge!.TakeNumber();
+
+	/// <inheritdoc/>
+	public void AskForReady(long number) => bridge!.Show(number);
 
 	/// <inheritdoc/>
 	public Task InstalledAsync() => bridge!.InstalledAsync();
@@ -245,18 +248,14 @@ sealed class PageHost : IPageView
 	/// <inheritdoc/>
 	public void EndApp(Exception error) => App.End(error);
 
-	/// <summary>Tells the model if the script <paramref name="sent"/> fails, with the document it was sent to.</summary>
-	async void ObserveScript(Task sent)
+	/// <summary>
+	/// Tells the model if the script <paramref name="sent"/> fails, with what it was sent to (taken now), on a later
+	/// turn of the dispatcher (ScriptFailure): never in the middle of the event that sent it.
+	/// </summary>
+	void ObserveScript(Task sent)
 	{
 		var to = model.Sending;
-		try
-		{
-			await sent;
-		}
-		catch (Exception error)
-		{
-			model.ScriptFailed(error, to);
-		}
+		Run.Unawaited(ScriptFailure.ObserveAsync(sent, error => model.ScriptFailed(error, to)));
 	}
 
 	void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)

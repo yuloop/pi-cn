@@ -126,6 +126,9 @@ export {
 	FromLabel,
 	type GroupViewProps,
 	groupView,
+	type HomeOwner,
+	type HomeShowing,
+	type HomeView,
 	type HomeViewProps,
 	HostedView,
 	type HostedViewProps,
@@ -198,6 +201,7 @@ export {
 	useWorkspace,
 	useWorkspacePeople,
 	type ViewChoice,
+	type ViewOwner,
 	type ViewPick,
 	WhatIsHere,
 	WhoIsHere,
@@ -211,7 +215,7 @@ export {
 	workspaceView,
 } from "../../../plugins/things/contract.web.ts";
 export { HELD_LINGER_CAP, HELD_LINGER_MS, type HeldOutcome, useHeld, useHeldOutcome } from "./held.ts";
-export { type Popup, usePopup } from "./page-history.ts";
+export { type Popup, usePopup } from "./popup.ts";
 export {
 	type Face,
 	homePath,
@@ -220,6 +224,7 @@ export {
 	type Route,
 	type RouteShape,
 	redirect,
+	startPageHistory,
 	type Target,
 	targetPath,
 	useRoute,
@@ -229,6 +234,7 @@ export {
 export { type Sheet, useSheet } from "./sheet.ts";
 export { pageSignIn, signOut } from "./sign-out.ts";
 export { useViewHost, type ViewHost, ViewHostProvider } from "./view-host.ts";
+export { useNarrowViewport } from "./viewport.ts";
 
 /**
  * The page's root: the one component the base renders inside the page's host (the chrome plugin's: the top bar, the

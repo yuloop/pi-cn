@@ -1,11 +1,16 @@
 // The chrome's page tests' world (`plugins/chrome/test/*.test.ts`): the test app's tree and people (the things
 // plugin's `test-app-page.ts`: the app A, its child C, a child it doesn't show O, a nested app N with a child M; Anna
 // in A, Kim only in C, Lea only in O) on a page whose root is the chrome, with the things fixtures behind the lists:
-// a person's roots and where each workspace sits (`Locate`) as the people rules would answer them.
+// a person's roots and where each workspace sits (`Locate`) as the people rules would answer them; a page signed in as
+// the machine's owner with the plugins a test names (`ownerPage`); and the frame helpers the chrome's tests share
+// (`holdFrames`, `PAINTED`, `press`).
 
+import assert from "node:assert/strict";
 import { type ChildRow, BACKGROUND_CONTEXT as context, type LocateAnswer } from "@earendil-works/p4/v1";
-import type { OpenedPage, Viewport } from "@earendil-works/p4/v1/testing";
+import { callerKey } from "@earendil-works/p4/v1/server";
+import { type Browser, type OpenedPage, openPage, type PagePerson, type Viewport } from "@earendil-works/p4/v1/testing";
 import { Fixtures } from "../../../test/plugins/things-fixtures/contract.ts";
+import { ThingsStore } from "../../things/contract.server.ts";
 import {
 	at,
 	historyMoves,
@@ -38,6 +43,68 @@ export function chromePage(
 		{ ...options, chrome: true, fixtures: true },
 	);
 }
+
+/**
+ * A page of the chrome with `plugins` and the things fixtures, signed in as the machine's owner, whose roots the
+ * fixtures answer (none): closed however `fn` ends, after checking the page and the server reported nothing.
+ */
+export async function ownerPage(
+	plugins: readonly string[],
+	look: { readonly viewport: Viewport; readonly colorScheme?: "light" | "dark" },
+	fn: (page: OpenedPage) => Promise<void>,
+): Promise<void> {
+	const page = await openPage(
+		{
+			plugins: [...plugins, "test/plugins/things-fixtures"],
+			as: async (server, ctx) => {
+				const owner = await server.host.root(async (r) => (await r.get(ThingsStore, {})).machineOwner({}, r), ctx);
+				return { kind: "person", id: owner.person, name: owner.name };
+			},
+			viewport: look.viewport,
+			colorScheme: look.colorScheme,
+		},
+		context,
+	);
+	try {
+		await roots(page, page.as, []);
+		await fn(page);
+		assert.deepEqual(page.browser.errors, []);
+		assert.deepEqual(page.server.errors, []);
+	} finally {
+		await page.close(context);
+	}
+}
+
+/**
+ * Presses `selector` in the owner's phone bar: a click event on the element itself, since the owner's Plugins chip
+ * comes with its hold and moves the bar's buttons, so a click at a measured point can land on its neighbour.
+ */
+export function press(page: OpenedPage, selector: string): Promise<void> {
+	return page.browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+}
+
+/**
+ * Holds the page's animation frames while `when` (a script) holds: a frame asked then waits until `resumeFrames()`;
+ * the browser's own frames (layout, media queries) still run.
+ */
+export async function holdFrames(browser: Browser, when = "true"): Promise<void> {
+	await browser.evaluate(`(() => {
+		window.framesWaiting = [];
+		window.nativeFrame = requestAnimationFrame.bind(window);
+		window.requestAnimationFrame = (frame) => ((${when}) ? window.framesWaiting.push(frame) : window.nativeFrame(frame));
+		// New frames run again, the held ones still wait.
+		window.passFrames = () => {
+			window.requestAnimationFrame = window.nativeFrame;
+		};
+		window.resumeFrames = () => {
+			window.requestAnimationFrame = window.nativeFrame;
+			for (const frame of window.framesWaiting.splice(0)) window.nativeFrame(frame);
+		};
+	})()`);
+}
+
+/** Resolves once the page has painted its next frame. */
+export const PAINTED = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))";
 
 /** What the chrome says when signing out failed, and when the server refused to end the sign-in. */
 export const SIGN_OUT_FAILED = "Signing out didn't work. Check the connection and try again.";
@@ -105,19 +172,15 @@ async function answer(page: OpenedPage, who: Who, tree: Tree): Promise<void> {
 	};
 	const chain = chains[who];
 	for (const path of chain) await locate(page, path.at(-1)!.workspace, {}, sits(path), who);
-	await roots(page, who, [chain[0]!.at(0)!]);
+	await roots(page, { kind: "person", id: who, name: who }, [chain[0]!.at(0)!]);
 }
 
-/** Sets `who`'s topmost workspaces (the roots list, not archived). */
-export function roots(page: OpenedPage, who: Who, rows: readonly ChildRow[]): Promise<void> {
+/** Sets `person`'s topmost workspaces (the roots list, not archived). */
+export function roots(page: OpenedPage, person: PagePerson, rows: readonly ChildRow[]): Promise<void> {
+	const caller = callerKey(person);
 	return page.server.host.root(async (ctx) => {
-		await (await ctx.get(Fixtures, {})).rows(
-			{ list: "things.roots-list", params: { archived: false }, caller: `person:${who}`, rows: [...rows] },
-			ctx,
-		);
-		await (await ctx.get(Fixtures, {})).admit(
-			{ list: "things.roots-list", params: { archived: false }, caller: `person:${who}`, admitted: true },
-			ctx,
-		);
+		const fixtures = await ctx.get(Fixtures, {});
+		await fixtures.rows({ list: "things.roots-list", params: { archived: false }, caller, rows: [...rows] }, ctx);
+		await fixtures.admit({ list: "things.roots-list", params: { archived: false }, caller, admitted: true }, ctx);
 	}, context);
 }

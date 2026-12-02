@@ -20,7 +20,7 @@ describe("the workspace switcher", { skip: BROWSER_SKIP }, () => {
 			await at(page, `/w/${A}?view=test-app.app`);
 			await page.browser.click("[data-switcher]");
 			await page.browser.click("[data-switcher-home]");
-			await at(page, "/");
+			await at(page, "/?view=test-app.home");
 			await page.browser.wait(`document.querySelector("[data-switcher]")?.textContent === "Home"`);
 			const made = await page.server.host.root(
 				async (ctx) =>
@@ -34,7 +34,7 @@ describe("the workspace switcher", { skip: BROWSER_SKIP }, () => {
 	it("pages the roots with More", async () => {
 		await chromePage("anna", async (page) => {
 			const many = Array.from({ length: 60 }, (_, i) => child(`w${String(i).padStart(2, "0")}`, `W${i}`));
-			await roots(page, "anna", many);
+			await roots(page, page.as, many);
 			await page.open("/");
 			await page.browser.click("[data-switcher]");
 			await page.browser.wait(`document.querySelector("[data-switcher-more]") !== null`);
