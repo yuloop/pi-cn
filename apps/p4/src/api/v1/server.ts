@@ -4,9 +4,10 @@
 // (a plugin's own trust boundary).
 // The built-in plugins' server contracts (target-api.md §2): the things layer's (`thingServer`, `workspaceServer` and
 // their hooks' types, the things a workspace kind is made with and its requirements among them, `Things`, `People`,
-// `OneThing`, `makeThing`, `callerOf`, `callerOfPrincipal`, `givesTo`, `abortWhenLost`, the owner check `OwnerAccess`
-// and `admitOwner`) and the environments plugin's machine rule (`machineTick`, `machineAvailable`, `checkMachine`);
-// later items add theirs.
+// `ThingSecrets`, `SecretVaultKinds`, `OneThing`, `makeThing`, `callerOf`, `callerOfPrincipal`, `givesTo`,
+// `abortWhenLost`, the owner check `OwnerAccess`
+// and `admitOwner`), the environments plugin's machine rule (`machineTick`, `machineAvailable`, `checkMachine`) and
+// the secrets plugin's key-custodian registry (`VaultBackends`); later items add theirs.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -66,6 +67,8 @@ export {
 } from "../../../plugins/environments/contract.server.ts";
 // The providers plugin's model definitions by kind: where a model provider kind defines its models (target §7).
 export { type ModelDefinitionSource, ModelDefinitions } from "../../../plugins/providers/contract.server.ts";
+export { MAX_SECRET_VALUE_BYTES, Secrets, withSecret } from "../../../plugins/secrets/contract.server.ts";
+export { type VaultBackend, VaultBackends } from "../../../plugins/secrets/vault-backends.ts";
 export {
 	SignInFlow,
 	type SignInProvider,
@@ -80,6 +83,9 @@ export {
 	OneThing,
 	OwnerAccess,
 	People,
+	SecretVaultKinds,
+	ThingSecretCleanup,
+	ThingSecrets,
 	Things,
 } from "../../../plugins/things/contract.server.ts";
 export { AGENTS } from "../../../plugins/things/contract.ts";
@@ -94,6 +100,7 @@ export type {
 export { serveMarks } from "../../../plugins/things/my-marks.ts";
 export { admitOwner } from "../../../plugins/things/owner-access.ts";
 export type { Requirement } from "../../../plugins/things/requires.ts";
+export { serveSelections } from "../../../plugins/things/selection-list.ts";
 export { type InterfaceHolder, thingAs } from "../../../plugins/things/thing-as.ts";
 export { thingInterface } from "../../../plugins/things/thing-interface.ts";
 export {
@@ -104,7 +111,6 @@ export {
 	workspaceServer,
 } from "../../../plugins/things/thing-server.ts";
 export { makeThing, makeWorkspace, setRowFacts } from "../../../plugins/things/things-object.ts";
-export { serveWorldViews } from "../../../plugins/things/world-view-list.ts";
 export { callerKey } from "../../app.ts";
 // `/v1`'s, here too: a server facet checks its own trust boundaries with it, as every host does.
 export { checkValue } from "./check-value.ts";

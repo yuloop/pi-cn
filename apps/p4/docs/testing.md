@@ -145,6 +145,16 @@ and restarts nothing. Never edit the checkout's own base files in a test.
    plugins use) for changes made elsewhere; after a call on the same reference the value is already there;
    `eventually(probe, done)` (`test/until.ts`) only for what no watchable shows (a process's exit, a file). No sleeps
    for synchronization. `test/until.ts` imports nothing of p4: a built-in plugin's own tests use it too.
+   **A wait has no deadline of its own.** A deadline on a wait races the machine's speed: on a loaded machine (the
+   gates run every suite at once beside other work) a wait that is right takes many times as long as alone, and fails
+   with nothing wrong. The case's timeout is the one hang guard (`--test-timeout=120000`, as `npm test` runs; Chord's
+   and Durable's vitest configs alike), and a case that times out names the waits it stopped in: `within("what",
+   ctx)` names a wait and `eventually` its last result, both printed after the case (`test/until.ts`), and the
+   browser driver's `wait` prints its expression with the page's address, console and a screenshot. A test client
+   (`testServer`'s `client`, `ownerClient`) waits for an object as a page does, with the host's default. Where a
+   rule itself is timed (a debounce, an idle stop, three Ctrl-C within a second), the case paces its steps by what
+   the code under test has done, never by its own clock alone; a bound on elapsed time is a lower bound that load can
+   only lengthen, never an upper one.
 3. **Access:** every object refuses the principals it does not serve (`forbidden`); a person sees only what their
    admission allows.
 4. **Reload:** every facet you touch, reloaded while used (a list open, a worker held): nothing lost, no error. Model:
@@ -289,23 +299,27 @@ names here the test files that cover it:
 | Source (`apps/p4/`) | Covered by |
 |---|---|
 | `plugins/things/action-error.tsx` | the components that show a refusal: `add-thing.test.ts`, `who-is-here.test.ts`, `share-and-ticks.test.ts` (`data-things-error`) |
-| `plugins/things/app-reading.ts`, `app-route.tsx` | `page-view.test.ts`, `app-address.test.ts`, `page-hosting.test.ts` (an app view run by the base's app route) |
+| `plugins/things/apps.ts`, `path-rows.ts` | `thing-page.test.ts` (the `Apps` registry's compose), `page-view.test.ts` (an app's `AppProps`, a wrong path not available), `page-hosting.test.ts`, `plugins/chrome/test/workspace-switcher.test.ts`, `breadcrumb.test.ts` |
+| `plugins/things/view-host.ts` | `view-host.test.ts` (the page's host: on the path, off it through `Locate`, the app kept where it draws the target, a pending open dropped by a newer one and by Back, a denied target in place until the next move, `useOpenWorkspace` and its refusal), `test/view-host.test.ts` (a provider) |
+| `plugins/chrome/reach-store.ts` | `reach-store.test.ts` (each workspace once, a page of roots merged once: row visits counted) |
 | `plugins/things/binding.ts` | `thing-as.test.ts`, `thing-as-page.test.ts` (`pageBinding`) |
 | `plugins/things/debounced.ts` | the search fields: `add-thing.test.ts`, and the picker's in `share-and-ticks.test.ts` and `who-is-here.test.ts` |
 | `plugins/things/dialog.ts`, `sheet-frame.tsx` | every sheet: `add-thing.test.ts`, `manage-dialog.test.ts`, `who-is-here.test.ts` (Invite), `share-and-ticks.test.ts` (the Make grants), `page-hosting.test.ts` |
 | `plugins/things/folded-rows.tsx` | `what-is-here.test.ts`, `who-is-here.test.ts` (the Hidden fold, More) |
 | `plugins/things/hosted-view.tsx`, `not-available.tsx` | `page-hosting.test.ts`, `page-view.test.ts`, `thing-as-page.test.ts` |
 | `plugins/things/hosted-view-scope.ts` | `plugins/chrome/test/top-bar-slot.test.ts` (a slot inside a hosted view fills nothing) |
-| `plugins/things/inherited-app.ts` | `app-address.test.ts`, `page-view.test.ts` (`useInheritedAppEntry`, through the app route and the view order) |
 | `plugins/things/invite-dialog.tsx` | `who-is-here.test.ts` (Invite) |
-| `plugins/things/party-picker.tsx` | `share-and-ticks.test.ts` (a picked party gets a line), `who-is-here.test.ts` (Add) |
-| `plugins/things/use-view-order.ts`, `views.ts` | `use-view-order.test.ts` (the hooks' signatures, a type test), `view-order.test.ts` (the order itself), `page-view.test.ts`, `page-hosting.test.ts`, `thing-page.test.ts` (the view registries), `plugins/chrome/test/view-menu.test.ts` |
-| `plugins/things/home-default.ts` | `home-default-object.test.ts` (who holds it, `set` for owners only, the view-id rule), `plugins/chrome/test/frame.test.ts` (the page hold) |
+| `plugins/things/party-picker.tsx` | `share-and-ticks.test.ts` (a picked party gets a line), `who-is-here.test.ts` (Add), `group-view.test.ts` (Add member: persons only, one pick at a time, a stale pick's refusal) |
+| `plugins/things/person.ts`, `people-page.ts` (`usePerson`) | `person-object.test.ts` (the admission, info, groups whole, the rename), `person-view.test.ts` (`Person` held only for the person themself or an owner) |
+| `plugins/things/person-details.tsx`, `people-lines.ts` | `person-view.test.ts` (the details for themself and the owners), `group-view.test.ts` (the manager and source lines, one join per person, the plugins' titles read once), `plugins/chrome/test/me-page.test.ts` (`/me`) |
+| `plugins/things/use-view-order.ts`, `views.ts` | `view-order.test.ts` (the order itself), `page-view.test.ts`, `page-hosting.test.ts`, `thing-page.test.ts` (the view registries), `plugins/chrome/test/view-menu.test.ts` |
+| `plugins/things/default-app.ts` | `default-app-object.test.ts` (who holds it, `set` for owners only, the id rule), `plugins/chrome/test/frame.test.ts` (the page hold), `workspace-switcher.test.ts` (the owner's "Use as home for everyone") |
 | `plugins/things/who-may-page.ts` | `share-and-ticks.test.ts` (`useWhoMay` with `set` and `toggle`) |
 | `plugins/things/page-messages.ts` | `page-messages.test.ts` (the catalog) and every component's test (its texts) |
 | `plugins/things/web.tsx` | every page test of the things plugin |
 | `plugins/layout/pane-chips.tsx`, `pane-splits.tsx`, `tab-bar.tsx`, `pane-drag.ts`, `contract.web.ts`, `web.tsx` | `plugins/layout/test/pane-layout.test.ts` (outside drags included); `messages.ts`: `messages.test.ts` |
 | `plugins/chrome/error-line.tsx`, `sign-out.ts` | `account-menu.test.ts`, `corner-button.test.ts`, `me-page.test.ts`, `page-sheets.test.ts` |
+| `plugins/chrome/app-reach.tsx`, `switcher.ts` | `workspace-switcher.test.ts` (the entries grouped by app, the path's first, an inert root, two roots of one app, every place at once below an inert level, Pi first for a reader present at Pi and none for one present only below, the page's holds), `page-sheets.test.ts` (the places sheet's switcher, Pi under Home held by the frame, its links' destinations), `history-moves.test.ts` |
 | `plugins/chrome/contract.web.ts`, `web.tsx` | every chrome test (`chrome-page.ts`); `messages.ts`: `messages.test.ts` |
 | `plugins/environments/contract.worker.ts`, `worker.ts` | `plugins/environments/test/worker.test.ts` (`MachineEnvs` composed by kind, the machine part over real references) |
 | `plugins/environments/contract.web.ts`, `web.tsx` | `plugins/environments/test/web.test.ts` (This device's look, `useMachines` on the probe `test/plugins/machines-probe/`) |
@@ -408,10 +422,10 @@ try {
   for what the page shows (`wait`), never sleep; before a screenshot of a dialog or a popup, `settled` waits until its
   animations ended and checks it is on top. The last case asserts that the server reported nothing (`server.errors`)
   and the page logged no error (`browser.errors`).
-- **Nothing hangs:** a `wait` gives up after 20 s (its failure names the expression, the page's console and a
-  screenshot), a DevTools call after 60 s, a closed DevTools socket fails every call waiting; `close` stops Chromium
-  by signals if it doesn't close by itself. At a load near 100 (others' suites on slayer) a case can miss a wait:
-  rerun it before reading a failure as a bug.
+- **Nothing hangs:** a `wait` has no deadline of its own (rule 2): the case's timeout ends it, and the case names
+  the expression with the page's address, its console and a screenshot; a DevTools call is such a wait too (a
+  navigation answers once the server did); a closed DevTools socket fails every call waiting; `close` stops Chromium
+  by signals if it doesn't close by itself.
 - **Screenshots** go to `SHOTS`: `P4_SHOTS`, else `/tmp/p4-shots/`, for a person to look at.
 - **Run only when asked,** never in a plain `npm test`: `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN` (on slayer
   `CHROMIUM_BIN=/home/badlogic/.local/bin/chromium-docker`, the Playwright image's Chromium), else the suite is

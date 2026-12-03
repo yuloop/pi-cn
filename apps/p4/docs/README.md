@@ -35,7 +35,7 @@ older designs) stays in `apps/p3/docs/`.
 6. `names.md`: one name per thing; use these words in code, contracts and text.
 
 Then the target API: `target-api.md` (what plugins and apps are written against, section by section),
-`things-decisions.md` (the decisions behind it, items 1 to 205, newest last) and `tutorial/` (the target API taught
+`things-decisions.md` (the decisions behind it, items 1 to 208, newest last) and `tutorial/` (the target API taught
 chapter by chapter, one story; `tutorial/README.md`), kept true to the build with `target-api.md`. `recipes.md` is the
 shortcut between them: task-first recipes ("I want a workspace kind"), each with its code, the rules that bite and a
 test, type-checked and run against main.
@@ -85,8 +85,18 @@ Radius still titles both with p3, their names from before the move to p4.
 - [Harness work in p4](https://radius.earendil.com/artifact/01m8q44s9dekvb9htjaqbwwxwe), the companion for harness
   work: where the harness runs, a kind's part, tools and code mode, environments, models and settings, always-installed
   extensions, and how to test a part's tools in a real worker.
+- [Apps and UI in p4](https://radius.earendil.com/artifact/01m8xpw6chedyas10zz6xytktr), the companion for page
+  work, built as one growing example (a garden app): Pi's screens, page facets and component tokens, views and the
+  page host, which view opens, the address and a view's piece, Back and sheets, apps (anchored and global) with a
+  registry of their own, whole and paged lists, reusing the built-in parts, Elanor with the desktop and phone forms,
+  and testing a page.
 - [Moving to p4 by Friday](https://radius.earendil.com/artifact/01m8q486defy8s0fxhzdn1bc6f): what must work for daily
   use in p4, each with its issue, state, what it waits on and a proposed owner; what can wait; the critical path.
+- [The p4 page API](https://radius.earendil.com/artifact/01m8ryxhfme99tvwdatyybdg6n), Mario: the browser side of a
+  plugin or app (screens, reading and changing things, the address, the chrome); follows The p4 plugin API.
+- [Interfaces replace families (ERNDL-1346)](https://radius.earendil.com/artifact/01m8s06s97e0yb3mg5f22q4adf), Mario:
+  a short tutorial on interfaces (one contract, many kinds, e.g. machines or model providers), which replace the
+  family/member design, and on workspaces leaving the things table.
 - [p3: how to work](https://radius.earendil.com/artifact/01m8e87dp4ex0t0pdt3gptzfvh), Mario: the working process as
   a deck (as a video: https://mariozechner.at/uploads/p3-how-to-work.mp4); the text version is `process.md`.
 - [Pi Roam: the product](https://radius.earendil.com/artifact/01m8e6wx16f3b8cw0ye8awwtgz), Max: the problem Pi Roam
@@ -94,11 +104,30 @@ Radius still titles both with p3, their names from before the move to p4.
 - [Pi Roam: concepts and open UI questions](https://radius.earendil.com/artifact/01m8e6x0gjexgbxtbdn1reree6), Max:
   the product's concepts and the UI questions still open.
 - [Message component spec](https://radius.earendil.com/artifact/01m8eyjht2e1d8anth59tfaf6c), Max: design spec for
-  message bubbles (first draft).
+  message bubbles (revised after feedback, ready for implementation).
 - [ImageGrid component spec](https://radius.earendil.com/artifact/01m8eyjrjre2fv43hv68emv65z), Max: design spec for
-  the image grid in messages (first draft).
+  the image grid in messages (revised after feedback, ready for implementation).
 - [ImageViewer component spec](https://radius.earendil.com/artifact/01m8eyjz1teahsx76b5v2ag5qb), Max: design spec
-  for the image viewer (first draft).
+  for the image viewer (revised after feedback, ready for implementation).
+- [Chip: component spec](https://radius.earendil.com/artifact/01m8965m20evav64f0kaxyznek), Max: design spec for
+  chips, including the context menu (right click or long press) that adds a chip to the composer.
+- [Answer component spec](https://radius.earendil.com/artifact/01m8ppc9jteg6s6m0mr56e3f0k), Max: design spec for
+  the agent's answer and its notes between steps, with the copy/reply row.
+- [Math component spec](https://radius.earendil.com/artifact/01m8ppcgtmeqbrh76kkw9jr6y6), Max: design spec for
+  TeX formulas, inline and on their own line, drawn by KaTeX.
+- [Markdown component spec](https://radius.earendil.com/artifact/01m8rjnxd8eges63p8jq86xx4v), Max: design spec for
+  Markdown in messages.
+- [Diagram component spec](https://radius.earendil.com/artifact/01m8rjp4b7eqrrnm1sn17gk1na), Max: design spec for
+  diagrams in messages.
+- [Text reveal component spec](https://radius.earendil.com/artifact/01m8rftzv7f6y8d4qr0y7sg74s), Max: design spec
+  for the text reveal.
+- [Ticker component spec](https://radius.earendil.com/artifact/01m8rx7vrqfsrsr1tawmy7khx1), Max: design spec for
+  the ticker (first version).
+- [Marker component spec](https://radius.earendil.com/artifact/01m8s6qjdhfmcrpvreeg5vrz51), Max: design spec for
+  markers (branch links both ways, Cancel while compacting).
+- [Windows app shell: design rationale (ERNDL-1085)](https://radius.earendil.com/artifact/01m8wetbv1f1m8baksdegf99jc),
+  Christian: why the Windows app of Pi Roam (`apps/p3-windows`) is built on WinUI 3, WebView2 and C# .NET (AOT), with
+  its updater, MSIX and signing; the macOS twin is ERNDL-1084.
 - [Super Admin, views and the pane grid](https://radius.earendil.com/artifact/01m8mankstfk3txxsta8x0175c): the UX
   target for Super Admin, views, routes and the pane grid (interactive sketches, desktop and phone); the issues are the
   reference: [ERNDL-1254 p4: Workspace views, the View menu, routes and the pane

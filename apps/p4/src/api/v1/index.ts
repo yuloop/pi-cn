@@ -6,8 +6,8 @@
 // instance in. Browser-safe: no Node module. The built-in plugins' promised declarations
 // (target-api.md §2): the things layer's shared names and kinds (`defineThing`, `defineInterface`, `defineWorkspace`,
 // `Workspace`, the shared types), every built-in kind and interface (`NotesKind`, the environments plugin's `MachineV1`,
-// `ThisDevice` and its picker `Machines`) and the control plugin's `ControlPlugins`; later items add theirs. Their files
-// are base files.
+// `ThisDevice` and its picker `Machines`, the secrets plugin's `VaultV1` and `FileVaultKind`) and the control plugin's
+// `ControlPlugins`; later items add theirs. Their files are base files.
 // Those files import this module in turn: what they use of it at their top level is Chord's (a re-export, evaluated
 // first), never a name this module defines itself.
 
@@ -72,15 +72,14 @@ export {
 	ATTENTION,
 	type Attention,
 	Caller,
-	Origin,
 	Party,
 	partyKey,
 	Source,
 	sourceKey,
 	VIEW_ID_PATTERN,
 } from "../../../plugins/things/contract.ts";
+export { DefaultApp } from "../../../plugins/things/default-app.ts";
 export { Group } from "../../../plugins/things/group.ts";
-export { HomeDefault } from "../../../plugins/things/home-default.ts";
 export {
 	defineInterface,
 	evolveInterface,
@@ -90,9 +89,17 @@ export {
 export type { InterfaceGranted, InterfaceRef } from "../../../plugins/things/interface-ref.ts";
 export { defineThing, type ThingKind } from "../../../plugins/things/kind.ts";
 export {
+	AgentsPage,
+	AgentsPicker,
+	ArchivedList,
+	ArchivedRow,
+	ArchivedRowOrder,
+	ChildPresence,
 	ChildRow,
 	ChildRowOrder,
-	ChildrenList,
+	DescendantRow,
+	DescendantRowOrder,
+	DescendantsList,
 	LinkableList,
 	ManagedRow,
 	ManagedRowOrder,
@@ -104,25 +111,40 @@ export {
 	PickerRow,
 	PickerRowOrder,
 	QUERY_MAX,
-	RootsList,
+	SelectionList,
 	ThingListRow,
 	ThingRowOrder,
 	ThingsList,
-	ViewList,
 } from "../../../plugins/things/lists.ts";
-export { Locate, LocateAnswer } from "../../../plugins/things/locate.ts";
+export { Locate, LocateAnswer, PathRow } from "../../../plugins/things/locate.ts";
 export { MAKE_ANY, type Makes, makeTick, mayMake } from "../../../plugins/things/makes.ts";
 export { defineMark, type Mark, type MarkValue, MyMarks } from "../../../plugins/things/marks.ts";
-export { defineSummary, type SummaryDeclaration, type SummaryField } from "../../../plugins/things/summary.ts";
+export { Person, PersonGroup, PersonInfo } from "../../../plugins/things/person.ts";
+export {
+	allOf,
+	anyOf,
+	attention,
+	type ConditionField,
+	defineSelection,
+	marked,
+	type Selection,
+	type SelectionDefinition,
+	type SelectionKinds,
+	SelectionRow,
+	SelectionRowOrder,
+	SelectionSpec,
+	touchedSince,
+	unread,
+} from "../../../plugins/things/selection-spec.ts";
+export {
+	type DefinedSummary,
+	defineSummary,
+	type SummaryDeclaration,
+	type SummaryField,
+	type SummaryFieldRef,
+} from "../../../plugins/things/summary.ts";
 export { Cell, CellValue, Column, Line, LineOrder, WhoMay } from "../../../plugins/things/who-may.ts";
 export { defineWorkspace, Pi, Plain, Workspace, type WorkspaceKind } from "../../../plugins/things/workspace.ts";
-export {
-	defineWorldView,
-	ViewRow,
-	ViewRowOrder,
-	type WorldView,
-	WorldViewSpec,
-} from "../../../plugins/things/world-view-spec.ts";
 export {
 	LINK_PROTOCOL,
 	P4Principal,
@@ -282,3 +304,4 @@ export {
 	ProviderRows,
 	SessionModels,
 } from "../../../plugins/providers/contract.ts";
+export { FileVaultKind, VaultV1 } from "../../../plugins/secrets/contract.ts";

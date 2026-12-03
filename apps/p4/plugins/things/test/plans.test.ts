@@ -84,7 +84,7 @@ describe("the plans of the things store's queries", () => {
 			await notes.add({ notebook, text: "b", author: { kind: "server" } }, context);
 			await notes.setOrder({ notebook, order: "oldest" }, context);
 			const people = await host.get(People, {}, context);
-			await things.setHomeView({ view: "test.home" }, context);
+			await things.setDefaultApp({ app: "test.home" }, context);
 			const T = "things.store:things";
 			const cases: readonly (readonly [string, readonly Read[], string | undefined])[] = [
 				["things.one", first(things.things.one, { thing: ids[0]! }), undefined],
@@ -120,6 +120,12 @@ describe("the plans of the things store's queries", () => {
 					`${T}.group-members:by_person`,
 				],
 				["groupMembers.of", first(things.groupMembers.of, { group, person: ann }), undefined],
+				// Astra, ERNDL-1273 round 1: `Person.groups`' read, its first page and a bookmark.
+				[
+					"personGroups.ofPerson",
+					pages(things.personGroups.ofPerson, { person: ann }),
+					`${T}.group-members:by_person`,
+				],
 				["home.one", first(things.home.one, {}), undefined],
 				["notes.of newest", pages(notes.notes.of, { notebook, order: "newest" }), "notes.store:notes.rows:by_time"],
 				["notes.of oldest", pages(notes.notes.of, { notebook, order: "oldest" }), "notes.store:notes.rows:by_time"],
@@ -156,9 +162,10 @@ describe("the plans of the things store's queries", () => {
 				},
 			]) {
 				for (const plan of await plansOf(write)) {
-					// A cache's read-back binds its keys as one JSON array (`json_each`, aliased `j`): a scan of that array only.
+					// A cache's read-back binds its keys as one JSON array (`json_each`, aliased `j`): a scan of that array only;
+					// a bloom filter over it is a filter, not a scan.
 					for (const step of plan.filter(
-						(each) => !/^(LIST SUBQUERY|SCAN json_each|SCAN j VIRTUAL TABLE)/.test(each),
+						(each) => !/^(LIST SUBQUERY|SCAN json_each|SCAN j VIRTUAL TABLE|CREATE BLOOM FILTER)/.test(each),
 					)) {
 						assert.ok(/^SEARCH \S+ USING /.test(step) && !step.includes("TEMP B-TREE"), plan.join(" | "));
 					}

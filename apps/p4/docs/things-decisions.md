@@ -1,6 +1,6 @@
 # Things, workspaces and access: decisions
 
-The decisions behind the target API (`target-api.md`), items 1 to 205, newest last, with who decided and why. Later
+The decisions behind the target API (`target-api.md`), items 1 to 208, newest last, with who decided and why. Later
 items win over earlier ones; `target-api.md` states the result and wins where an old item differs. Items marked
 RECOMMENDED or "main session, reversible" were decided without Mario and stand unless he overturns them. References to
 review notes and scratch files of the time are kept as names only; those files are not in the repo.
@@ -460,7 +460,8 @@ problem and recommendation.
 96. DECIDED (Mario, 2026-11-26): **a person never sees the name of a workspace they are not present in**: not in the
     navigator (its roots are the topmost workspaces they are present in, with no path above), not in paths, not in
     "from" labels ("↓ from above" instead of "↓ from Family"), the same for people from above. Cost: one presence
-    lookup per ancestor, already in the index's memory; no extra reads.
+    lookup per ancestor, already in the index's memory; no extra reads. Amended by 207: the workspaces on a reader's
+    own paths are named.
 
 97. DECIDED (Mario, 2026-11-26; supersedes 95's "flags declared on the kind"): **`defineThing` has no `flags`
     field.** A tick without `gives` is itself a right: it becomes a Chord flag of the same name in the generated
@@ -831,7 +832,8 @@ problem and recommendation.
      Kept: again (MCP tool lists, skills folders), effect, showsThings, setView, provider-managed groups, ticksVersion,
      preference migrate, defineRegistry for apps, ManageDialog share/things, session.things, nearestOf.
 167. Its marking-read and pins parts are superseded by 194, its `things.seeds` table by 195, its `things.approvals`
-     table and the coding tools' gate rule by 199, its `nearestOf` by 201.
+     table and the coding tools' gate rule by 199, its `nearestOf` by 201; its wire bound of 10,000 ids for a page's id
+     set lost its last user with 206 (`keep` gone).
      DECIDED (main session, 2026-11-28, closing the tutorial's gaps; reversible; its family parts superseded by 184 and
      185): the target API (`target-api.md`)
      declares what the tutorial found missing, following main and Chord:
@@ -985,7 +987,8 @@ problem and recommendation.
 
 ## The UI item: Super Admin, views, routes and the pane grid (Mario and the designer, 2026-11-29 and 30)
 
-175. Its family parts are superseded by 184 and 185, its one home view by 189. DECIDED (Mario, 2026-11-29 and 30, his
+175. Its family parts are superseded by 184 and 185, its one home view by 189, the lists' `archived` filter by 206 (the
+     archived fold its own list, `useArchived`). DECIDED (Mario, 2026-11-29 and 30, his
      answers on the design; the designer's answers to the design's questions taken for him; the issues approved by three
      reviewers; the main session's on the archived lists):
      - **No launcher; Super Admin is home and Pi's view** (Mario: "don't think we need the launcher, just the super
@@ -1478,7 +1481,9 @@ problem and recommendation.
 
 ## The picker read when asked (ERNDL-1379, 2026-12-02)
 
-192. DECIDED (Mario, 2026-12-02: "can it be configurable to return person/groups or agents?" ... "k"; refines 46 and
+192. Its people and invite groups' picker read at each search is superseded by 206 (whole and live, filtered on the
+     page); the agents' pages stand. DECIDED (Mario, 2026-12-02: "can it be configurable to return person/groups or
+     agents?" ... "k"; refines 46 and
      the picker's list of the presence, people and tick rules): **the picker reads its rows when it is held and at each
      search; it follows nothing.** Problem: a live picker list per caller kept its offer current commit by commit,
      counting where each party is present across the caller's region; at a team of 50 that offer is tens of thousands
@@ -1516,7 +1521,8 @@ problem and recommendation.
 Each item below is decided and written into `target-api.md` now, marked "(ERNDL-NNNN, planned)"; the item it names
 builds it.
 
-194. DECIDED (Mario, 2026-12-02: "useSessionRows no, we have too many of these helpers i hate them", and on who sees a
+194. Its World views are 206's Selections (`defineSelection`, `useSelection`), without `keep`. DECIDED (Mario,
+     2026-12-02: "useSessionRows no, we have too many of these helpers i hate them", and on who sees a
      session's activity: presence, option (a); built with [ERNDL-1276 p4: sessions in lists: read marks, unread and
      status marks over World views](https://linear.app/earendil/issue/ERNDL-1276)): **a sidebar reads sessions as World
      rows; presence shows a session's activity.** Supersedes 161's `SessionRows` part, 167's marking-read and pins parts
@@ -1813,8 +1819,8 @@ builds it.
        (p3's), which a second machine plugin would have to edit.
      - **The picker is whole, over `givesTo`:** `Machines { workspace }` derives its rows from what the workspace gives
        the caller and the Agents party, keeping the things whose kind implements the interface (an uninstalled kind
-       implements nothing, so its things drop out); no query of its own, the rows in id order and the page sorting
-       them by name (with `compareNames` once ERNDL-1410 lands). Rejected: a paged picker over an interface-filtered
+       implements nothing, so its things drop out); no query of its own, the rows in id order and `useMachines`
+       sorting them by name (`compareNames`, 206). Rejected: a paged picker over an interface-filtered
        source (`thingsSourceOf`, built by nobody; a workspace has a few machines).
      - **A location's folder is a full path:** `Location`'s schema (the harness's shared name) refuses an empty machine
        and a folder not starting with `/`, so every writer (a move, a session's input, session defaults) gets the rule
@@ -1838,3 +1844,100 @@ builds it.
        input: the make stores none, and `made` reads what it needs from the kind's own store. What a workspace must have
        from its first commit comes in `things`, never from `made`. Rejected: keeping the workspace's `things.making` job
        alive past the commit (it is abandoned on a crash and its finish retires the parts: another job's meaning).
+
+## The World's lists reshaped (ERNDL-1410, 2026-12-03)
+
+206. DECIDED (Mario, 2026-12-01 and 02, on [ERNDL-1410 p4: the World's lists
+     reshaped](https://linear.app/earendil/issue/ERNDL-1410)'s plan, with the main session's answers to its open
+     points): **a level is a `Workspace` hold; small lists come whole; one row shape; inert ancestors; Selections.**
+     Supersedes 175's lists' `archived` filter, 192's people picker read at each search, 194's World views' names and
+     `keep`.
+     - **A level is a hold:** `Workspace` gains `children` (the workspaces right below the caller is present in or on
+       their way through, `ChildRow`s, whole and live, followed only while watched: watching it is expanding the node,
+       and which nodes are open is page state), and `info` becomes tagged by `present`, a present one with its row's
+       facts. `useChildren`, `useRoots`, `ChildrenList` and `RootsList` go: the caller's topmost places are Pi's
+       children, `useWorkspace()` holding Pi (`""` on the wire, whatever Pi's id: Chord's params take no optional
+       field). Rejected: a tree object with a toggle, a per-node hook.
+     - **Small lists come whole:** a workspace's things, its management listing, its linkable things, its people, the
+       people and groups picker and a level are each one Chord list read whole over the World's ordered source, one
+       object per question and caller, no screen id, no window; the page sorts and filters them (`compareNames`,
+       `matchesWords`). Their sizes are what makes them whole (tens of things and children in a workspace, a few hundred
+       persons and groups in a team), and chord-practices' list rule names them as its exception. Paged stay what can
+       grow without bound: a Selection, the archived fold (`useArchived`, its own list now), the agents (one page read
+       now). The things lists come nearest last by a declared `level` (the depth of the workspace a row comes from), so
+       Chord's own order keeps them so (201).
+     - **One row shape:** every row has its `id` and `name`; where it comes from or sits is a workspace id the page
+       names through its own hold (`FromLabel { from }`); `Origin` goes.
+     - **Inert ancestors (Mario's answer (a)):** a workspace on a path from Pi to where the reader is present, where
+       they aren't, is held inert: `info` without facts, `children` toward their presence, no `makes`, no method; the
+       names of the workspaces on a reader's own paths show everywhere (crumbs, inert levels, a thing's "from"), agents'
+       session names keep hiding. Agents' paths are their sessions'. The World keeps each reader's paths, O(memberships
+       × depth), live through the commit's apply. An inert target opens nothing; an inert ancestor still anchors an app.
+     - **Selections:** World views renamed (`defineSelection`, `serveSelections`, `useSelection(Selection, { under,
+       since })`, `SelectionRow`, `SelectionList`, the registry `Selections`), written with kind tokens and helpers
+       (`touchedSince`, `attention`, `unread`, `marked`, `anyOf`, `allOf`; a summary field through `Summary.field`);
+       `keep` goes (a screen merges what it has open itself), and with it its 10,000-id bound. A row carries the marks
+       its viewer has stored.
+
+## Apps chosen by the address (ERNDL-1409, 2026-12-02)
+
+207. DECIDED (Mario, 2026-12-02, with api-guide's write-up; supersedes 175's and 189's home views, the inherited app of
+     175 and its App addresses; amends 96): **apps are chosen by the address, and each app owns its presentation.**
+     - **Apps.** `appView(self, { app, title, Icon, View, root?, route? })` registers an app, a component drawing the
+       whole main area for a path and a focus; `root: Coding` anchors it to a workspace kind, without it it is global
+       (Super Admin). Which kind roots which app is the page's data: `app` leaves `defineWorkspace`, `info.app` goes,
+       and with them the app registry the base read (`AppRegistry`, `shows`, `Pane`, the `open` segment).
+     - **The address** names the full path of workspace ids from Pi: `/w/<pi>/<…>/<ws>[/t/<thing>][/settings][/-/
+       <piece>]` with `?app=` or `?view=`; the piece follows a `-` segment (Mario: "a"), home is `/[-/<piece>]`. A path
+       that isn't the target's real path for the reader is not available: no rewriting, no old links (Mario: "no old
+       link support, no backward compat"); code holding only ids resolves the path when it navigates.
+     - **What draws:** `?app=` ?? `?view=` (which means no app) ?? the path's nearest anchored app ?? the target's view
+       by the order (its inherited step gone everywhere); a Super Admin tab never applies an app. Home is an app with no
+       focus (Mario: yes): `?app=`, the install's default app (`DefaultApp`), the first global app.
+     - **What an app gets:** `{ root, path, focus, route }`, its path rows `{ id, kind, name, present }` from Pi.
+     - **Names on a reader's own path are shown** (Mario: yes, amending 96): the workspaces on the path from Pi to one
+       the reader is present in are named in `Locate`'s path, the breadcrumb and an app's path rows, inert ones too; a
+       thing's "from …" names a workspace on the reader's own paths too (206); an agent's name for a
+       session the reader isn't in keeps hiding.
+     - **The chrome:** the switcher lists every app the reader can reach, those on the current path first (Mario), an
+       anchored app once per root the reader reaches (on their own paths, inert ancestors included, or below their
+       roots where present); a pick sets `?app=` keeping the path. The breadcrumb is the path rows, inert ones not
+       clickable. A move inside an app keeps it where the app draws the target (a global app everywhere, an anchored one
+       at or below a workspace of its root kind): the same rule for a crumb, `openTarget` and a followed move; above
+       it the move names no choice. The View menu lists the target's views and Settings and writes `?view=`.
+     Rejected: the inherited app (a second order step, a registry the base read, canonicalized app links: a third of
+     the page host for one app); an app named by the workspace kind (the server read page data); rewriting stale or
+     id-only addresses (old-link support Mario ruled out).
+     207 addendum (Mario, 2026-12-03): the switcher lists Pi itself first, right under Home, for a reader present at Pi
+     (an owner, anyone put in there), a link to Pi's own address naming no app or view (the page host resolves what
+     draws there), the same on the phone's places sheet; a reader present only below gets none. Why: on a fresh Pi, with
+     no app to reach yet, the switcher offered an owner only Home and no way to Pi. Rejected: a "Workspaces" group with
+     Pi's children (the switcher lists apps).
+
+## The people pages (ERNDL-1273, 2026-12-03)
+
+208. DECIDED (the main session on [ERNDL-1273 People pages (person and group
+     views)](https://linear.app/earendil/issue/ERNDL-1273)'s plan, api-guide reviewing; Mario: "go" on the route
+     through a group): **persons and groups have pages; a person renames themself; a name is a label; a member here
+     through a group is found through it.**
+     - **The pages:** the things plugin registers `things.person` and `things.group` (`personView`, `groupView`), so a
+       person's and a group's address and Super Admin's tabs open them; Who is here's names open them through the view
+       host. A person's details (`PersonDetails`, `/v1/web`) show on their page and on `/me`.
+     - **`Person { person }`** is the person themself's and the owners' (`info`, their groups whole, `renamePerson`
+       behind the tick `rename`, the person themself's only). Owners see another person's owner flag and groups, not
+       their sign-ins, and rename no one: that goes with removing a person ([ERNDL-706 Sign-in and
+       identity](https://linear.app/earendil/issue/ERNDL-706)). Rejected: an owner-only sign-ins object and an owner
+       rename here (API the target didn't have). Groups have no rename (a group's name never changes, section 10).
+     - **A name decides nobody's access:** a persons change that keeps the owner flag is only the person's label, which
+       the World patches by key in every list and `Locate` showing them; nothing is asked again. Rejected: asking the
+       person's lists, every picker and every shown agent again for a name.
+     - **Whole:** `Group.members` and a person's groups come whole in the one row shape (206), a group being at most an
+       organization's size. Rejected: members a page at a time (a list ordered by person id can be shown neither by
+       name nor one row per person).
+     - **Through a group (Mario: "go"):** `Locate { workspace, person }` with no row of the person's own there answers
+       a member of a group present there, `through` that group, `from` where it was put in (the nearest such group,
+       then by key), for a reader who may see that group's members, so a group's page opens its members' pages. One
+       judgement decides who may see a group's members for `Group`'s admission and for this route, for every
+       principal (`AccessRules.groupAccess`: the server and the manager change, a person present where they meet sees,
+       an agent only where it manages). Rejected: members' names as plain text; a person tab not addressed through a
+       workspace.
