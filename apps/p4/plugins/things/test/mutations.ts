@@ -1,8 +1,9 @@
-// The mutation check (testing.md rule 9; `test/mutate.ts`) for the things layer's rules and fixes and the notes kind.
+// The mutation check (testing.md rule 12; `test/mutate.ts`) for the things layer's rules and fixes and the notes kind.
 // Run by hand (through `heavy.sh test`), not by `npm test`:
 //   node --conditions=source --disable-warning=ExperimentalWarning plugins/things/test/mutations.ts [--rule=<rule>...]
 
 import { type Mutation, mutate } from "../../../test/mutate.ts";
+import { MOVES } from "./move-mutations.ts";
 
 const T = "plugins/things";
 
@@ -4809,6 +4810,7 @@ const MUTATIONS: readonly Mutation[] = [
 	...APPS,
 	...RESHAPED,
 	...PEOPLE_PAGES,
+	...MOVES,
 ];
 
 await mutate(MUTATIONS);

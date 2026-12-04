@@ -1,4 +1,4 @@
-// The mutation check (testing.md rule 9), shared by the packages' runners (`plugins/things/test/mutations.ts`,
+// The mutation check (testing.md rule 12), shared by the packages' runners (`plugins/things/test/mutations.ts`,
 // `plugins/harness/test/mutations.ts`): each mutation undoes one rule in a copy of p4 (`copyApp`, rule 9's layout),
 // runs the test files that pin it (type-checks them for a rule of the types), and must make one of them fail; the copy
 // is restored before the next. A runner is run by hand (through `heavy.sh test`), not by `npm test`; with
@@ -83,12 +83,16 @@ async function typeCheck(app: string, tests: readonly string[]): Promise<Outcome
 	return run(app, [join(app, "../../node_modules/typescript/bin/tsc"), "--noEmit", "-p", config]);
 }
 
-/** Runs `tests` in `app` (the copy's `apps/p4`). */
+/**
+ * Runs `tests` in `app` (the copy's `apps/p4`). A case a mutant hangs (a job that never ends, a wait never met) times
+ * out at two minutes, so the file goes on and its failures print before the check's kill at five.
+ */
 function runTests(app: string, tests: readonly string[]): Promise<Outcome> {
 	return run(app, [
 		"--conditions=source",
 		"--disable-warning=ExperimentalWarning",
 		"--test",
+		"--test-timeout=120000",
 		"--test-reporter=spec",
 		...tests,
 	]);
