@@ -4,14 +4,17 @@
 // real path: the path rows (`usePathRows`) from Pi down to its workspace, id by id; any other path is "Not available",
 // as a denied target, never rewritten. Its Settings face shows the generic Settings view (no app draws it); otherwise
 // the app `pickApp` picks (`?app=`, `?view=` meaning none, the path's nearest anchored app) or, with none, the view the
-// order picks (`useViewOrder`). An address that doesn't name what draws it (no `?app=` or `?view=`, one not valid for
-// this reader, a stray piece on the Settings face) is replaced in place (no history step) with the address it resolves
-// to, and nothing shows until it has: every history entry and every copied link names its screen. What shows, on every
-// page (the chrome's own too), is what the page's view host navigates from, bound by one owner (`PageHostBinding`, the
-// things plugin's page hold); a target that host found denied shows as "Not available" until the next move to another
-// screen. Hooks only: the base bundle carries this file through `/v1/web`.
+// order picks (`useViewOrder`). A workspace's address holds its `Workspace` (what the order reads) from the first
+// render, beside `Locate`; a thing's address that names a kind's view holds that view's object (with its follow set)
+// while `Locate` loads, rendering nothing, so its hold leaves with Locate's and the view the order confirms finds it
+// held; denied, Not available; another view, the address replaced. An address that doesn't name what draws it (no
+// `?app=` or `?view=`, one not valid for this reader, a stray piece on the Settings face) is replaced in place (no
+// history step) with the address it resolves to, and nothing shows until it has: every history entry and every copied
+// link names its screen. What shows, on every page (the chrome's own too), is what the page's view host navigates from,
+// bound by one owner (`PageHostBinding`, the things plugin's page hold); a target that host found denied shows as "Not
+// available" until the next move to another screen. Hooks only: the base bundle carries this file through `/v1/web`.
 
-import type { PathRow } from "@earendil-works/p4/v1";
+import type { Contract, ParamsOf, PathRow } from "@earendil-works/p4/v1";
 import {
 	type Face,
 	homePath,
@@ -19,6 +22,7 @@ import {
 	redirect,
 	type Target,
 	targetPath,
+	useHeld,
 	useRegistry,
 	useRoute,
 	useWatch,
@@ -29,8 +33,9 @@ import { Apps, type RegisteredApp } from "./apps.ts";
 import { DefaultApp } from "./default-app.ts";
 import { isPathOf, usePathRows } from "./path-rows.ts";
 import { useThingHold } from "./thing-page.ts";
-import { type Shown, useViewOrder, type ViewPick } from "./use-view-order.ts";
+import { type Shown, useAskedThingHold, useViewOrder, type ViewPick } from "./use-view-order.ts";
 import { useBindPageHost, usePageRefused } from "./view-host.ts";
+import { Workspace } from "./workspace.ts";
 
 /**
  * What the page shows: `/me` and an unknown path (the chrome draws those), loading, "Not available" (a target denied
@@ -42,7 +47,8 @@ export type PageShown =
 	| { readonly kind: "me" }
 	| { readonly kind: "unknown" }
 	| { readonly kind: "loading" }
-	| { readonly kind: "denied" }
+	/** `refused`: an open the page's view host found denied (the address unchanged); else the address's own target. */
+	| { readonly kind: "denied"; readonly refused: boolean }
 	| { readonly kind: "nothing" }
 	| {
 			readonly kind: "app";
@@ -89,7 +95,7 @@ export function usePageView(): PageShown {
 		if (to !== undefined && to !== location.pathname + location.search) redirect(to);
 	}, [to]);
 	const refused = usePageRefused();
-	return refused ? DENIED : shownOf(decided);
+	return refused ? REFUSED : shownOf(decided);
 }
 
 /**
@@ -120,7 +126,30 @@ function useDecided(): Decided {
 	const ordered = route.kind === "target" && real && (route.face.kind === "settings" || app.kind === "none");
 	const asked = route.kind === "target" && route.face.kind === "view" ? route.face.view : undefined;
 	const pick = useViewOrder(ordered ? target : undefined, { where: "page", asked });
+	// The address's own objects, held beside `Locate` until it rejects the path (denied, or another path than the
+	// target's real one: Not available, so they linger or go).
+	const rejected = rows.kind === "denied" || (rows.kind === "ready" && !real);
+	// A workspace's own object, which the order reads (its kind, its Opens with) and every face of it shows: held from
+	// the first render, with the order's params, so the order finds it held; an app's face reads it never.
+	const own = target?.kind === "workspace" && route.kind === "target" && route.face.kind !== "app" && !rejected;
+	useHeld(Workspace, own ? { workspace: target.workspace } : undefined);
+	useHoldAskedView(rejected ? undefined : target, asked, pick);
 	return decide(route, rows, real, app, pick);
+}
+
+/**
+ * Holds the kind's view a thing's address names (an opener that knew the row wrote it) while the order decides: the
+ * view's object with its follow set, its hold leaving with `Locate`'s; nothing renders, and the confirmed view finds it
+ * held.
+ */
+function useHoldAskedView(target: Target | undefined, asked: string | undefined, pick: ViewPick): void {
+	const early = useAskedThingHold(target?.kind === "thing" ? asked : undefined);
+	const thing = target?.kind === "thing" && pick.kind === "loading" && early !== undefined ? target : undefined;
+	// No early hold: no params, nothing held (the contract is a placeholder then). Every kind's contract takes a thing's
+	// params (`defineThing`).
+	const params =
+		thing === undefined ? undefined : ({ workspace: thing.workspace, thing: thing.thing } as ParamsOf<Contract>);
+	useHeld<Contract>(early?.contract ?? Workspace, params, { follow: early?.follow });
 }
 
 /** What `decided` shows: its page, or loading while the address is replaced or the page waits. */
@@ -146,7 +175,9 @@ type Decided =
 
 const WAIT = { kind: "wait" } as const;
 
-const DENIED = { kind: "denied" } as const;
+const DENIED = { kind: "denied", refused: false } as const;
+
+const REFUSED = { kind: "denied", refused: true } as const;
 
 const SETTINGS = { kind: "settings" } as const;
 

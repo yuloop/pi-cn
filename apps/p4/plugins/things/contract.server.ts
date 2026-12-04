@@ -4,10 +4,10 @@
 // ERNDL-1290; `OneThing`: a kind's one thing), `Gives` (what a workspace gives one caller, what every thing's admission
 // derives from), the registry the store hands its World to admissions through (`AccessHandles`, decision 84),
 // the kinds' and workspace kinds' data and their hooks (`ThingKinds`, `WorkspaceKinds`, `KindHooks`), the interfaces'
-// owner registrations (`ThingInterfaces`), Things-owned secrets, their cleanup and live vault kinds (`ThingSecrets`,
-// `ThingSecretCleanup`, `SecretVaultKinds`), the sign-ins of removed persons (`SignOuts`), whether a caller is an owner
-// (`OwnerAccess`, behind `admitOwner`), and for kinds whose calls or streams name another thing what a workspace gives
-// a caller (`givesTo`) and a stream's hold on it (`abortWhen`, `abortWhenLost`).
+// owner registrations (`ThingInterfaces`), Things-owned secret records and their Secrets integration (`SecretRecords`,
+// `ThingSecrets`), the sign-ins of removed persons (`SignOuts`), whether a
+// caller is an owner (`OwnerAccess`, behind `admitOwner`), and for kinds whose calls or streams name another thing
+// what a workspace gives a caller (`givesTo`) and a stream's hold on it (`abortWhen`, `abortWhenLost`).
 
 import {
 	arr,
@@ -223,7 +223,7 @@ export const MadePending = obj({ thing: str(), attempts: int(), error: opt(str()
 /** The install's default app, its one row (`DefaultApp`). */
 export const HomeRow = obj({ app: str() });
 
-/** A secret associated with the ordinary Thing controlling its lifecycle, one vault and one encrypted-value row. */
+/** A secret associated with the ordinary Thing controlling its lifecycle, Pi's fixed vault and one encrypted row. */
 export const ThingSecretRow = obj({
 	tokenHash: str(),
 	thing: str(),
@@ -232,27 +232,17 @@ export const ThingSecretRow = obj({
 	reference: str(),
 });
 
-const SECRET_VAULT_FIELDS = { thing: str(), workspace: str() };
-
-/** What selecting the nearest vault needs. */
-export const SecretVaultArgs = obj(SECRET_VAULT_FIELDS);
-
-/** The nearest eligible vault, or none. Selection writes nothing. */
-export const SecretVaultSelection = union([
-	obj({ kind: lit("none") }),
-	obj({ kind: lit("selected"), vault: str(), vaultKind: str() }),
-]);
+const SECRET_OWNER_ARGS = obj({ thing: str() });
 
 /** A candidate secret to add after its encrypted-value row has been written. */
 export const SecretAddArgs = obj({
-	...SECRET_VAULT_FIELDS,
+	thing: str(),
 	tokenHash: str(),
 	reference: str(),
 	vault: str(),
-	vaultKind: str(),
 });
 
-/** Secret added, the token hash already exists, or the Thing, workspace or vault choice changed. */
+/** Secret added, the token hash already exists, or the owning Thing changed. */
 export const SecretAddResult = union([
 	obj({ kind: lit("added") }),
 	obj({ kind: lit("collision") }),
@@ -270,7 +260,6 @@ const SECRET_IDENTITY_ARGS = obj({
 	tokenHash: str(),
 	reference: str(),
 	vault: str(),
-	vaultKind: str(),
 });
 
 /** Whether one workspace is archived now (`Things.archivedOf`'s answer, per workspace). */
@@ -288,9 +277,23 @@ export const RowFactsArgs = obj({
 	summary: opt(unknown()),
 });
 
+/**
+ * A row's facts as the World holds them (`Things.factsOf`): when it was last active, what it asks of its viewers, its
+ * summary in its kind's shape in use (`null`: none).
+ */
+export const WorldFacts = obj({
+	row: str(),
+	touchedAt: int(),
+	attention: oneOf(...ATTENTION),
+	summary: unknown(),
+});
+
+/** A row's facts as the World holds them (see `WorldFacts`). */
+export type WorldFacts = Static<typeof WorldFacts>;
+
 /** The things plugin's store: every table's rows as named queries (each a key or index search), and every write. */
 export const ThingsStore = local("things.store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		things: queries(ThingRow, {
@@ -303,6 +306,7 @@ export const ThingsStore = local("things.store", {
 			ofIds: obj({ workspaces: arr(str()) }),
 			children: obj({ parent: str() }),
 			under: obj({ pathPrefix: str() }),
+			ofKind: obj({ kind: str() }),
 		}),
 		links: queries(LinkRow, {
 			one: obj({ workspace: str(), thing: str() }),
@@ -386,6 +390,8 @@ export const ThingsStore = local("things.store", {
 		),
 		/** Whether each of `workspaces` is archived now (see `Things.archivedOf`). */
 		archivedOf: method(obj({ workspaces: arr(str()) }), arr(ArchivedOf)),
+		/** Whether a workspace of workspace kind `kind` exists, not removed (see `Things.hasWorkspaceOfKind`). */
+		hasWorkspaceOfKind: method(obj({ kind: str() }), bool()),
 		/**
 		 * The committed makes whose `made` has not succeeded yet (target §4): per thing, how often its hooks failed and
 		 * the last error.
@@ -499,14 +505,18 @@ export const ThingsStore = local("things.store", {
 		answerOf: method(obj({ workspace: str(), thing: str(), caller: str() }), union([Answer, nul()])),
 		/** Sets row `row`'s facts (see `Things.setFacts`). */
 		setFacts: method(RowFactsArgs),
+		/** The facts of each of `rows` the World holds (see `Things.factsOf`). */
+		factsOf: method(obj({ rows: arr(str()) }), arr(WorldFacts)),
+		/** Pi's id: the root workspace (see `Things.pi`). */
+		pi: method(obj({}), str()),
 		/**
 		 * Sets person `person`'s mark `mark` on row `row` to `value` (its fallback deletes it): checked against the
 		 * declared mark (`ThingMarks`), refused unless the person is let in on the row in `workspace` (`MyMarks.set`).
 		 */
 		setMark: method(obj({ person: str(), workspace: str(), row: str(), mark: str(), value: unknown() })),
-		/** Selects the nearest eligible linked vault for an ordinary Thing without writing a secret row. */
-		selectSecretVault: method(SecretVaultArgs, SecretVaultSelection),
-		/** Adds a secret only if the supplied candidate is still the nearest eligible vault in this transaction. */
+		/** Refuses unless `thing` is a live ordinary Thing or its ordinary make is still pending. */
+		checkSecretOwner: method(SECRET_OWNER_ARGS),
+		/** Adds a secret only while its owning Thing remains eligible. */
 		addSecret: method(SecretAddArgs, SecretAddResult),
 		/** Reads whether the exact secret is bound on the Things transaction line, behind any write already in flight. */
 		secretIsBound: method(SECRET_IDENTITY_ARGS, bool()),
@@ -515,40 +525,35 @@ export const ThingsStore = local("things.store", {
 	},
 });
 
-/**
- * The secrets whose lifecycle Things controls: a server-only facade used by Secrets. Secret values never pass through
- * it.
- */
-export const ThingSecrets = local("things.secrets", {
-	version: 1,
+const SECRET_RECORD_MEMBERS = {
+	secrets: queries(ThingSecretRow, SECRET_QUERIES),
+	/** Refuses unless `thing` can own a new secret. */
+	checkOwner: method(SECRET_OWNER_ARGS),
+	/** Rechecks the owner and adds the secret after encryption. */
+	add: method(SecretAddArgs, SecretAddResult),
+	/** Checks whether this exact secret is bound after an ambiguous `add` delivery. */
+	isBound: method(SECRET_IDENTITY_ARGS, bool()),
+	/** Removes one Thing's secret after its encrypted value is gone. */
+	remove: method(obj({ tokenHash: str(), thing: str() })),
+};
+
+/** The lifecycle and routing records Things owns. Secret values never pass through this server-only facade. */
+export const SecretRecords = local("things.secret-records", {
+	version: 2,
 	params: {},
-	members: {
-		secrets: queries(ThingSecretRow, SECRET_QUERIES),
-		/** Finds the vault candidate for a new secret without adding it. */
-		selectVault: method(SecretVaultArgs, SecretVaultSelection),
-		/** Rechecks the exact candidate and adds the secret after encryption. */
-		add: method(SecretAddArgs, SecretAddResult),
-		/** Checks whether this exact secret is bound after an ambiguous `add` delivery. */
-		isBound: method(SECRET_IDENTITY_ARGS, bool()),
-		/** Removes one Thing's secret after its encrypted value is gone. */
-		remove: method(obj({ tokenHash: str(), thing: str() })),
-	},
+	members: SECRET_RECORD_MEMBERS,
 });
 
-/** Clears every secret controlled by `thing` after its kind's `deleted` hook. */
-export type ClearThingSecrets = (thing: string, context: Context) => Promise<void>;
-
-/** The Secrets plugin's Thing cleanup, absent while that plugin is unavailable. */
-export const ThingSecretCleanup = defineRegistry<ClearThingSecrets, ClearThingSecrets | undefined>(
-	"things.secret-cleanup",
-	{ version: 1 },
-);
-
-/** The Secrets plugin's live key-custodian kind names; absent on hosts without Secrets. */
-export const SecretVaultKinds = defineRegistry<() => Iterable<string>, (() => Iterable<string>) | undefined>(
-	"things.secret-vault-kinds",
-	{ version: 1 },
-);
+/** Secrets' integration over Things-owned records, including retirement after a Thing's `deleted` hook. */
+export const ThingSecrets = local("things.secrets", {
+	version: 2,
+	params: {},
+	members: {
+		...SECRET_RECORD_MEMBERS,
+		/** Retires every secret controlled by a Thing after its kind's `deleted` hook. */
+		retire: method(obj({ thing: str() })),
+	},
+});
 
 /**
  * The things layer for server code of any plugin (target §2, §4): making a thing (what `makeThing` calls, with names:
@@ -565,13 +570,20 @@ export const Things = local("things.things", {
 		/** The answer caller `caller` (`callerKey` of its principal) gets for `thing` in `workspace` now; `null`: none. */
 		answerOf: method(obj({ workspace: str(), thing: str(), caller: str() }), union([Answer, nul()])),
 		/**
-		 * Whether each of `workspaces` is archived now (the sessions waker's check, target §8): its line on disk taken by
-		 * an archive (a live line's ancestors are live, so none is archived from above); ids of no workspace, and of one
-		 * below a removed workspace, are left out. Read by key from the lines and their paths' ancestors (two keyed
-		 * reads), never through the World. Server code only: it has no bound of its own; a caller over the wire is
-		 * bounded at its own method.
+		 * Whether each of `workspaces` is archived now (the sessions start pass's check, target §8): its line on disk
+		 * taken by an archive (a live line's ancestors are live, so none is archived from above); ids of no workspace,
+		 * and of one below a removed workspace, are left out. Read by key from the lines and their paths' ancestors
+		 * (two keyed reads), never through the World. Server code only: it has no bound of its own; a caller over the
+		 * wire is bounded at its own method.
 		 */
 		archivedOf: method(obj({ workspaces: arr(str()) }), arr(ArchivedOf)),
+		/**
+		 * Whether a workspace of workspace kind `kind` exists in this Pi, live or archived, not removed (one below a
+		 * removed workspace counts as removed): a plugin's check before it makes the one workspace a fresh Pi comes with
+		 * (target §8). Reads the kind's lines by its index, a page at a time, and their ancestors by key, stopping at the
+		 * first that stands: in practice one page and one read. Server code only.
+		 */
+		hasWorkspaceOfKind: method(obj({ kind: str() }), bool()),
 		/**
 		 * Sets the facts of row `row` (a thing or a workspace) of kind `kind` (target §14, "Row facts, summaries and
 		 * marks"): when it was last active, what it asks of its viewers, its summary (checked against the kind's
@@ -579,6 +591,14 @@ export const Things = local("things.things", {
 		 * kind is refused. One commit; every list showing the row follows.
 		 */
 		setFacts: method(RowFactsArgs),
+		/**
+		 * The facts of each of `rows` (things or workspaces) as the World holds them: keyed reads of its cached lines, no
+		 * SQL; a row it doesn't hold (archived, gone, never made) is left out. What a kind compares with the facts it
+		 * derives at its start, publishing only those that differ (target §14).
+		 */
+		factsOf: method(obj({ rows: arr(str()) }), arr(WorldFacts)),
+		/** Pi's id: the root workspace, made at the store's first start (where a Pi's sessions get their own folders). */
+		pi: method(obj({}), str()),
 	},
 });
 

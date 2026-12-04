@@ -7,8 +7,9 @@
 // `/v1/server` (`thing-interface.ts`, `interface-accepts.ts`), and holding a thing through an interface, `thingAs`
 // (`thing-as.ts`); the setup-scoped collector (`collect.ts`) is read only by the page's and the workers' helpers that
 // use it: an edit of any of them then answers "restart needed", as every base file's does. ERNDL-1391 moves
-// `checkValue` into `/v1` (`check-value.ts`), so every base reads it. What else the bases read
-// (Chord's, Durable's, pi-ai's sources) is outside p4 and not listed.
+// `checkValue` into `/v1` (`check-value.ts`), so every base reads it. ERNDL-1276 adds the sessions plugin's page
+// contract (`SessionMark`'s token) and a session row's status (`markOf`, `status.ts`) to `/v1/web`, so the page's base
+// reads them. What else the bases read (Chord's, Durable's, pi-ai's sources) is outside p4 and not listed.
 
 import assert from "node:assert/strict";
 import { relative } from "node:path";
@@ -35,9 +36,13 @@ function ownFiles(inputs: ReadonlyMap<string, string>): string[] {
  * with them; the install's default home view, ERNDL-1254), the harness's shared names, the control plugin's contract,
  * the sign-in plugin's page object (ERNDL-1271), the built-in kinds and interfaces (the machine interface and This
  * device, ERNDL-1261, whose machine rule, worker registry and picker hook the other bases read), the providers
- * plugin's interface, kinds and model lists (ERNDL-1260), and the secrets plugin's vault interface.
+ * plugin's interface, kinds and model lists (ERNDL-1260), the secrets plugin's vault interface, the sessions plugin's
+ * shared names (ERNDL-1250), the backup plugin's kind (ERNDL-1269), the coding tools kind (ERNDL-1268), and the
+ * transcript plugin's contract (ERNDL-1267).
  */
 const PROMISED = [
+	"plugins/backup/contract.ts",
+	"plugins/backup/messages.ts",
 	"plugins/control/contract.ts",
 	"plugins/environments/contract.ts",
 	"plugins/environments/messages.ts",
@@ -48,6 +53,8 @@ const PROMISED = [
 	"plugins/providers/kinds.ts",
 	"plugins/providers/messages.ts",
 	"plugins/secrets/contract.ts",
+	"plugins/sessions/contract.ts",
+	"plugins/sessions/messages.ts",
 	"plugins/sign-in/contract.ts",
 	"plugins/things/contract.ts",
 	"plugins/things/declaration.ts",
@@ -66,6 +73,9 @@ const PROMISED = [
 	"plugins/things/who-may.ts",
 	"plugins/things/workspace.ts",
 	"plugins/things/selection-spec.ts",
+	"plugins/tools/contract.ts",
+	"plugins/tools/messages.ts",
+	"plugins/transcript/contract.ts",
 ];
 
 /**
@@ -90,12 +100,16 @@ describe("the bases", () => {
 			[
 				...PROMISED,
 				"plugins/chrome/contract.web.ts",
+				"plugins/coding/contract.web.ts",
 				"plugins/environments/contract.web.ts",
+				"plugins/host-bridge/contract.web.ts",
 				"plugins/layout/contract.web.ts",
 				"plugins/layout/grid-store.ts",
 				"plugins/layout/pane-drag.ts",
 				"plugins/layout/tree.ts",
 				"plugins/providers/contract.web.ts",
+				"plugins/sessions/contract.web.ts",
+				"plugins/sessions/status.ts",
 				"plugins/things/app-order.ts",
 				"plugins/things/apps.ts",
 				"plugins/things/binding.ts",
@@ -121,6 +135,7 @@ describe("the bases", () => {
 				"plugins/things/view-order.ts",
 				"plugins/things/views.ts",
 				"plugins/things/who-may-page.ts",
+				"plugins/transcript/contract.web.ts",
 				"src/api/v1/check-value.ts",
 				"src/api/v1/held.ts",
 				"src/api/v1/index.ts",
@@ -157,8 +172,10 @@ describe("the bases", () => {
 				"plugins/things/contract.worker.ts",
 				"plugins/things/held-make.ts",
 				"plugins/things/thing-harness.ts",
+				"src/api/v1/admit-by-agent.ts",
 				"src/api/v1/chord-scope.ts",
 				"src/api/v1/providers.ts",
+				"src/api/v1/session-agent.ts",
 				"src/api/v1/worker.ts",
 				"src/local-socket.ts",
 				"src/worker.ts",
@@ -175,8 +192,9 @@ describe("the bases", () => {
 				...SHARED,
 				"plugins/environments/contract.server.ts",
 				"plugins/providers/contract.server.ts",
+				"plugins/providers/list-offers.ts",
 				"plugins/secrets/contract.server.ts",
-				"plugins/secrets/vault-backends.ts",
+				"plugins/sessions/contract.server.ts",
 				"plugins/sign-in/contract.server.ts",
 				"plugins/things/admission.ts",
 				"plugins/things/binding.ts",
@@ -198,6 +216,7 @@ describe("the bases", () => {
 				"src/base-code.ts",
 				"src/bin.ts",
 				"src/closing-link.ts",
+				"src/current-workers.ts",
 				"src/install.ts",
 				"src/links.ts",
 				"src/local-socket.ts",

@@ -16,6 +16,7 @@ import {
 	type Sheet,
 	SheetFrame,
 	useAction,
+	useLinkHref,
 	useMe,
 	useMessages,
 } from "@earendil-works/p4/v1/web";
@@ -46,6 +47,7 @@ export function PlacesSheet(props: {
 	const switcher = useSwitcher(props.page);
 	const texts = useSwitcherTexts();
 	const action = useAction();
+	const href = useLinkHref();
 	return (
 		<SheetFrame onClose={() => sheet.close()} title={props.title}>
 			<SideNavigation.Root className={styles.list} data-places-sheet="">
@@ -62,7 +64,7 @@ export function PlacesSheet(props: {
 										</span>
 									</SideNavigation.Item>
 								) : (
-									<Entry data={{ "data-crumb": row.id }} key={row.id} path={path}>
+									<Entry data={{ "data-crumb": row.id }} href={href(path)} key={row.id} path={path}>
 										{row.name}
 									</Entry>
 								);
@@ -73,11 +75,11 @@ export function PlacesSheet(props: {
 				)}
 				<SideNavigation.Group>
 					<SideNavigation.List>
-						<Entry data={{ "data-switcher-home": "" }} path={homePath([])}>
+						<Entry data={{ "data-switcher-home": "" }} href={href(homePath([]))} path={homePath([])}>
 							{t("home")}
 						</Entry>
 						{switcher.pi === undefined ? null : (
-							<Entry data={{ "data-switcher-pi": "" }} path={switcher.pi.path}>
+							<Entry data={{ "data-switcher-pi": "" }} href={href(switcher.pi.path)} path={switcher.pi.path}>
 								{switcher.pi.name}
 							</Entry>
 						)}
@@ -93,6 +95,7 @@ export function PlacesSheet(props: {
 										"data-switcher-app": entry.app.app,
 										...(entry.kind === "root" ? { "data-switcher-root": entry.root.id } : {}),
 									}}
+									href={href(entry.path)}
 									key={entry.key}
 									path={entry.path}
 								>
@@ -154,11 +157,12 @@ export function AccountSheet({ sheet }: { readonly sheet: Sheet }) {
 /** The account's entries in a sheet: the person's own page, and Sign out through `action`. */
 function AccountGroup({ action }: { readonly action: Action }) {
 	const { t } = useMessages(messages);
+	const href = useLinkHref();
 	return (
 		<SideNavigation.Group>
 			<SideNavigation.GroupLabel>{t("account")}</SideNavigation.GroupLabel>
 			<SideNavigation.List>
-				<Entry data={{ "data-account-me": "" }} path="/me">
+				<Entry data={{ "data-account-me": "" }} href={href("/me")} path="/me">
 					{t("me")}
 				</Entry>
 			</SideNavigation.List>
@@ -213,6 +217,7 @@ export function ViewSheet(props: {
 function Choices({ menu }: { readonly menu: ViewMenuChoices }) {
 	const { t } = useMessages(messages);
 	const title = useChoiceTitle();
+	const href = useLinkHref();
 	return (
 		<SideNavigation.Group>
 			<SideNavigation.GroupLabel>{t("thisWorkspace")}</SideNavigation.GroupLabel>
@@ -222,7 +227,7 @@ function Choices({ menu }: { readonly menu: ViewMenuChoices }) {
 						<SideNavigation.Link
 							active={choice === menu.shown}
 							data-view-choice={choiceKey(choice)}
-							href={choicePath(menu, choice)}
+							href={href(choicePath(menu, choice))}
 							onClick={(event: MouseEvent) => followLink(event, choicePath(menu, choice))}
 						>
 							{title(choice)}
@@ -234,9 +239,13 @@ function Choices({ menu }: { readonly menu: ViewMenuChoices }) {
 	);
 }
 
-/** One entry of a sheet's list: a link to `path`, which a plain pick follows on the page (`followLink`). */
+/**
+ * One entry of a sheet's list: a link to `path`, which a plain pick follows on the page (`followLink`), at `href` (the
+ * owner's `useLinkHref()` of `path`: under the host's link base where one is given).
+ */
 function Entry(props: {
 	readonly path: string;
+	readonly href: string;
 	readonly data: Readonly<Record<string, string>>;
 	readonly children: ReactNode;
 }) {
@@ -244,7 +253,7 @@ function Entry(props: {
 		<SideNavigation.Item>
 			<SideNavigation.Link
 				{...props.data}
-				href={props.path}
+				href={props.href}
 				onClick={(event: MouseEvent) => followLink(event, props.path)}
 			>
 				{props.children}

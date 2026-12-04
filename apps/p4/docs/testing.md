@@ -318,11 +318,18 @@ names here the test files that cover it:
 | `plugins/things/page-messages.ts` | `page-messages.test.ts` (the catalog) and every component's test (its texts) |
 | `plugins/things/web.tsx` | every page test of the things plugin |
 | `plugins/layout/pane-chips.tsx`, `pane-splits.tsx`, `tab-bar.tsx`, `pane-drag.ts`, `contract.web.ts`, `web.tsx` | `plugins/layout/test/pane-layout.test.ts` (outside drags included); `messages.ts`: `messages.test.ts` |
+| `plugins/layout/grid-store.ts` | `plugins/layout/test/grid-store.test.ts` (the store: records, eviction, a peek); in a browser `plugins/admin/test/admin-tabs.test.ts` (a stored grid read in the render that meets its key: Back to a path, a reload, an unfocused tab's stored piece) |
+| `plugins/admin/admin-app.tsx`, `admin-context.ts`, `web.tsx` | `plugins/admin/test/admin-app.test.ts` (home, `?app=admin.app` on a path, the switcher, the phone's levels), `admin-tree.test.ts` (the per-row marks: a tab switch sorts nothing), and every Super Admin test; `messages.ts`: `messages.test.ts` |
+| `plugins/admin/admin-actions.tsx`, `not-available.tsx` | `plugins/admin/test/admin-actions.test.ts` (each action by its tick, its dialog, the phone's sheet), `admin-tabs.test.ts` and `admin-tree.test.ts` (Not available) |
+| `plugins/admin/admin-tabs.tsx`, `admin-grid.ts` | `plugins/admin/test/admin-tabs.test.ts` (in a browser: opening, closing, Back, the stored grid), `tab-faces.test.ts` (in a browser: faces resolved in place, a denied tab's title, the phone's View sheet), `admin-grid.test.ts` (the grid's own rules) |
+| `plugins/admin/plugins-tab.tsx` | `plugins/admin/test/plugins-tab.test.ts` (on p4's real `control.plugins`), `restart-banner.test.ts` (the "Restart needed" banner on a copy of p4, `test/copied.ts`, launched as `p4 server`, its owner signed in through the owner link, a base file edited) |
 | `plugins/chrome/error-line.tsx`, `sign-out.ts` | `account-menu.test.ts`, `corner-button.test.ts`, `me-page.test.ts`, `page-sheets.test.ts` |
 | `plugins/chrome/app-reach.tsx`, `switcher.ts` | `workspace-switcher.test.ts` (the entries grouped by app, the path's first, an inert root, two roots of one app, every place at once below an inert level, Pi first for a reader present at Pi and none for one present only below, the page's holds), `page-sheets.test.ts` (the places sheet's switcher, Pi under Home held by the frame, its links' destinations), `history-moves.test.ts` |
 | `plugins/chrome/contract.web.ts`, `web.tsx` | every chrome test (`chrome-page.ts`); `messages.ts`: `messages.test.ts` |
 | `plugins/environments/contract.worker.ts`, `worker.ts` | `plugins/environments/test/worker.test.ts` (`MachineEnvs` composed by kind, the machine part over real references) |
 | `plugins/environments/contract.web.ts`, `web.tsx` | `plugins/environments/test/web.test.ts` (This device's look, `useMachines` on the probe `test/plugins/machines-probe/`) |
+| `plugins/tools/server.ts` | `plugins/tools/test/worker.test.ts` (`kindServer` serves the kind through it; every held reference is admitted by it) |
+| `plugins/tools/web.tsx` | none: the coding tools' look (title, icon, tick labels in Who may) has no test, decided in [ERNDL-1268 Coding Tools](https://linear.app/earendil/issue/ERNDL-1268) |
 | `plugins/sign-in/contract.ts` | `plugins/sign-in/test/mine.test.ts`, `sign-out.test.ts` |
 | `plugins/sign-in/web.ts` | `plugins/chrome/test/me-page.test.ts` (the providers' titles on `/me`, in the reader's language) |
 | `src/api/v1/page-history.ts`, `route.ts`'s `startPageHistory` | `test/page-history.test.ts` (the owner) and `test/sheet.test.ts` (the stack of sheets in one entry); `sheet.test.ts`'s `startHistoryOf` case (the page's start keying the entry it settles on); in a browser `plugins/chrome/test/history-moves.test.ts` (every chrome flow's calls, end to end, made when asked); `test/release/release.test.ts` (one copy of the history's and the sheets' modules in the installed page) |
@@ -415,6 +422,13 @@ try {
   frames recorder; it drops the page's links as a revoke would (`dropLinks`), so a reference loads
   again after it was live, and with `scheduleLongTimers` holds the page's timers of 10 s and more for the test to see
   and fire (a lingering reference's release: its delay and the moment it is armed, never a wait of its length).
+- **A row's renders, counted:** React's Profiler reports nothing in the page's production build, so a test that pins
+  what re-renders (a streamed token renders its row alone) counts commits through React's DevTools hook, installed
+  before the page loads: each commit's fibers that are new in the committed tree and performed work, under each row's
+  component (`COUNT_RENDERS` of `plugins/transcript/test/page-tools.ts`, with the frames drawn; beside it the
+  `ResizeObserver` callbacks about rows, the page's visibility as a test sets it, Safari's missing `overflow-anchor`,
+  and the reader's moves the transcript bench shares: a real wheel turn leaving the end, the whole conversation
+  loaded, each phase bounded so a failed precondition throws instead of looping).
 - **Every case** looks at the phone's viewport (`PHONE`, 390x844, touch emulated) and the desktop's (`DESKTOP`,
   1280x900), light and dark. The exception is a test of a hook's logic, which draws nothing of its own (the things
   layer's page hooks: `useThing`, `useNames`, `useAgentName`, `useAction`, the texts, `useEvents`): it runs at

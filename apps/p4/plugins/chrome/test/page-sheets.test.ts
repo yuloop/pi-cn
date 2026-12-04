@@ -3,7 +3,8 @@
 // owner, held by the frame), a pick taking the sheet's entry for the new page (no sheet entry left behind), Back
 // closing it first; once its close resolves (the history back on its base entry), nothing of it is shown or
 // hit-testable, light and dark; the View sheet's "This workspace" choices, and its "This tab" filled by the top view's
-// slot (home's app's too, home having no View menu). Skipped without `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
+// slot (home's app's too, home having no View menu). In an app (ERNDL-1209) the places sheet, a `SheetFrame` drawer,
+// keeps out of the top inset and the titlebar area. Skipped without `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -11,6 +12,7 @@ import { BROWSER_SKIP, PHONE } from "@earendil-works/p4/v1/testing";
 import { eventually } from "../../../test/until.ts";
 import { recordFrames, sentHolds } from "../../things/test/page-world.ts";
 import { at, chromePage, clickElsewhere, openPages, ownerPage, pathTo } from "./chrome-page.ts";
+import { setTitlebarArea, titlebarAreas } from "./titlebar-area.ts";
 
 describe("the phone's sheets", { skip: BROWSER_SKIP }, () => {
 	it("the places sheet: a pick pops it before it goes; Back closes it first", async () => {
@@ -79,6 +81,37 @@ describe("the phone's sheets", { skip: BROWSER_SKIP }, () => {
 			);
 		});
 	}
+
+	it("the places sheet keeps out of an app's top inset and titlebar area (ERNDL-1209)", async () => {
+		await chromePage(
+			"anna",
+			async (page, { pi, A }) => {
+				const { browser } = page;
+				await page.open(`/w/${pi}/${A}`);
+				await browser.wait(`document.querySelector("[data-place]") !== null`);
+				await browser.click("[data-place]");
+				await browser.wait(`document.querySelector("[data-places-sheet]") !== null`);
+				const drawer = '[data-sheet-frame="drawer"]';
+				await browser.settled(drawer);
+				// The apps' areas, the top inset their bottom; then the two apart, each order (Opus and Astra, round 1
+				// of the port: equal, either operand of the rule could go).
+				const cases = [
+					...[undefined, ...titlebarAreas(PHONE.width)].map((area) => ({ area, inset: undefined })),
+					{ area: { x: 0, y: 0, width: PHONE.width, height: 30 }, inset: 70 },
+					{ area: { x: 0, y: 0, width: PHONE.width, height: 50 }, inset: 10 },
+				];
+				for (const { area, inset } of cases) {
+					await setTitlebarArea(browser, area, inset);
+					await browser.settled(drawer);
+					const box = await browser.box(drawer);
+					const top = area === undefined ? 0 : Math.max(inset ?? 0, area.y + area.height);
+					const at = `area ${JSON.stringify(area)}, inset ${inset}`;
+					assert.deepEqual([box.y, box.y + box.height], [top, PHONE.height], at);
+				}
+			},
+			{ viewport: PHONE },
+		);
+	});
 
 	// Astra, round 1, should 7: the app entries' links held `#`, so a copied link was the current page.
 	it("the places sheet's app entries are links to their destinations, a tap going there", async () => {

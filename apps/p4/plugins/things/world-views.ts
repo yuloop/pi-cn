@@ -268,41 +268,10 @@ export class Views implements WorldReads {
 	}
 
 	#hold(named: Named, frame: ViewFrame, observer: OrderedValueObserver<Ref>, context: Context): ViewHold {
-		const hold = new ViewHold(this, observer, frame, context);
-		hold.view = this.#viewOf(named, frame);
+		const hold = new ViewHold(this, observer, this.#viewOf(named, frame), context);
 		hold.view.observers.add(hold.told);
 		this.#holds.add(hold);
 		return hold;
-	}
-
-	/**
-	 * Re-points `hold` (its screen's `since` changed): its view moved in place when it holds the view alone and no view
-	 * has the new key (O(rows that change), its observers told the splices), else the view of the new key (opened if
-	 * absent) whose rows `hold` is told whole, the old one let go (closed with its last screen). A view other screens
-	 * share is never moved.
-	 */
-	point(hold: ViewHold, since: number): void {
-		const view = hold.view;
-		const named = this.#named.get(view);
-		if (named === undefined || !this.#views.has(view)) return;
-		const frame: ViewFrame = { ...hold.frame, since };
-		const key = viewKey(named.name, frame);
-		if (key === view.id) return;
-		hold.frame = frame;
-		if (view.observers.size === 1 && !this.#byId.has(key)) {
-			this.#byId.delete(view.id);
-			view.id = key;
-			this.#byId.set(key, view);
-			view.spec = { ...view.spec, since };
-			view.setSince(since);
-			return;
-		}
-		const next = this.#viewOf(named, frame);
-		view.observers.delete(hold.told);
-		if (view.observers.size === 0) this.close(view);
-		hold.view = next;
-		next.observers.add(hold.told);
-		hold.told(["r", next.rows], next.rows);
 	}
 
 	/** Lets go of `hold` (its screen's source detached): its view closed with its last screen. */
@@ -463,11 +432,6 @@ export class Views implements WorldReads {
 			marks,
 			paths,
 		};
-	}
-
-	/** Moves `view`'s `since` on (its screen's), its observers told. */
-	moveSince(view: View, since: number): void {
-		view.setSince(since);
 	}
 
 	/** Every spec rule the types can't state, checked at open: the marks it names exist, its sort keys fit, its kinds. */
@@ -915,28 +879,21 @@ export type ViewFrame = { readonly viewer: ViewSpec["viewer"]; readonly under: s
 
 /**
  * One screen's attachment to a Selection's view (`Views.attach`): its source's observer, told the view's changes as the
- * owner's values (Chord's ordered source with `project`: each call applied at once), what it sees the view as, and the
- * view it reads now (another after a re-point, `Views.point`): what its windows project through.
+ * owner's values (Chord's ordered source with `project`: each call applied at once), and the view it reads: what its
+ * windows project through.
  */
 export class ViewHold {
 	readonly #views: Views;
 	readonly observer: OrderedValueObserver<Ref>;
-	frame: ViewFrame;
-	/** Set by `Views.attach` before it is told anything. */
-	view!: View;
+	readonly view: View;
 	/** Its view's observer: each change one call of its source's observer. */
 	readonly told: (op: ViewOp, rows: readonly Ref[]) => void;
 
-	constructor(views: Views, observer: OrderedValueObserver<Ref>, frame: ViewFrame, context: Context) {
+	constructor(views: Views, observer: OrderedValueObserver<Ref>, view: View, context: Context) {
 		this.#views = views;
 		this.observer = observer;
-		this.frame = frame;
+		this.view = view;
 		this.told = (op, rows) => observer.advance({ kind: "value", value: rows, ops: [op], retired: false }, context);
-	}
-
-	/** Re-points it to its screen's `since` now (`Views.point`). */
-	point(since: number): void {
-		this.#views.point(this, since);
 	}
 
 	/** Lets go of it (`Views.detach`): a property, since Chord's ordered source calls an attachment's `detach` unbound. */
