@@ -211,15 +211,8 @@ it opened, once.
 
 ## 6. Versions and migrations
 
-- **Until the first lasting deploy** (the team's own p4, not p4.mariozechner.at) tables and contracts change in place
-  at version 1; stored data may be wiped.
-- **After it,** stored data survives updates. A table's columns, key and indexes are its version: a change is
-  `evolveTable` with what each old row becomes, plus a test opening the old store. A `json` column or a document
-  migrates with `migrate(old, from)`.
-- **A kind's next version** is `Prev.evolve((e) => e.removeTick("export"), data?)`: Chord's member and tick edits, the
-  things data in `data`. Tick rows follow the history. Older holders are served through `accepts`, or `"refuse"`d.
-- A contract's `version` is the wire's: nothing stored migrates with it. A pending make's stored input must still
-  pass the new `input` (new fields optional).
+Every change to stored data (a table, a `json` column, a document, a kind's ticks or input) bumps its version, with a
+migration and a test that opens the old store; nothing is edited in place. How: [data.md](data.md).
 
 ## 7. The shared rules
 
@@ -324,8 +317,8 @@ Under `apps/p4/plugins/`.
 - **tools**: `contract.ts:14-25` (agents-only flag ticks, `nearest`), `server.ts:9-11` (the minimal `thingServer`).
 - **environments**: `contract.ts:17-39` (an interface, a kind implementing it), `contract.server.ts:28-67` (a
   cross-plugin rule), `machines.ts:24-72` (constant admissions over `givesTo`).
-- **secrets**: `contract.server.ts:25-62` (plaintext zeroed in `finally`),
-  `vault-backends.ts:37-46` (a keyed registry with `keyedEntries`).
+- **secrets**: `contract.server.ts:25-62` (plaintext zeroed in `finally`), `server.ts:133-246` (pending write and
+  startup recovery), `server.ts:255-305` (persisted-value and key-custodian trust boundaries).
 - **sign-in**: `mine.ts:11-41` (a person's own list), `sign-ins.ts:121-143` (a timed job off a live query).
 - **backup**: `store.ts:276-295` (field-by-field comparison), `targets.ts:43-69`, `:81-96` (an extension registry
   with a schema per type).
@@ -334,8 +327,6 @@ Under `apps/p4/plugins/`.
 
 - `environments/worker.ts:91-109`, `environments/hosts.ts:13-17`, `providers/registries.ts:11-29`,
   `backup/targets.ts:71-79`: hand-made keyed compose (footgun above).
-- `secrets/server.ts:225-277`, `secrets/vault-backends.ts:64-78`, `providers/model-provider-store.ts:523-530`: runtime
-  checks and `try/catch` against our own typed modules.
 - `providers/session-models.ts:285-297`: a caller built by hand (use `callerOfPrincipal`) and `now[ws] === undefined`
   (a prototype key passes; use `Object.hasOwn`).
 - History in comments, also in the model files: `notes/messages.ts:1`, `notes/worker.ts:6`,
