@@ -1,12 +1,12 @@
 // Applies here, on a level's settings screen (ERNDL-1279; target §20, "Flat settings screens", rules 1, 2, 3 and 5):
-// one entry for each kind that stacks `nearest` (session defaults, coding tools, subagents...) and either applies at
+// one entry for each `override` kind (session defaults, coding tools, subagents...) that either applies at
 // the level or may be made there. What applies is the last row of its kind not hidden there (nearest last, target §14),
 // shown with where it comes from and its kind's Settings part, read-only when it comes from above (it is edited on its
 // own level's screen). A kind the reader may make here with none applying (none made yet, or the one above hidden
 // here) says so, with Override here. "Override here" (none here, the kind in `makes`) opens the add dialog narrowed to
 // the kind: its own make step, which for session defaults starts from the values above, so the made thing carries all
-// of them; the store keeps one per workspace, so two pages racing make one. "Use inherited" (one here, not fixed, Link
-// here) unlinks it.
+// of them; the store keeps one per workspace, so two pages racing make one. "Use inherited" (one here, not fixed,
+// Move here) removes it.
 
 import { Button, Heading, Stack, Text } from "@earendil-works/elanor-react";
 import {
@@ -30,11 +30,11 @@ import { useMemo, useState } from "react";
 import { messages } from "./messages.ts";
 import type { LevelThings } from "./settings-screen.tsx";
 
-/** One nearest-stacking kind at the level, and what applies there (none: nothing does). */
+/** One `override` kind at the level, and what applies there (none: nothing does). */
 type Entry = { readonly kind: KindName; readonly row: ThingListRow | undefined };
 
 /**
- * Each nearest-stacking kind that applies at the level or may be made there, by the kind's title (as its heading
+ * Each `override` kind that applies at the level or may be made there, by the kind's title (as its heading
  * reads); the entries are computed once per input, and their few titles sorted as the section renders, which is only
  * when its inputs change.
  */
@@ -54,8 +54,8 @@ export function AppliesHere({ level, rows, kinds, makes, ws }: LevelThings) {
 }
 
 /**
- * The entries: the last row not hidden of each nearest-stacking kind among `rows` (nearest last), and each
- * nearest-stacking kind in `makes` with none (the page sorts them by the kinds' titles).
+ * The entries: the last row not hidden of each `override` kind among `rows` (nearest last), and each
+ * `override` kind in `makes` with none (the page sorts them by the kinds' titles).
  */
 function entriesOf(
 	rows: readonly ThingListRow[],
@@ -63,9 +63,9 @@ function entriesOf(
 	makes: Makes | undefined,
 ): readonly Entry[] {
 	const nearest = new Map<KindName, ThingListRow | undefined>();
-	for (const row of rows) if (!row.hidden && kinds[row.kind]?.stacking === "nearest") nearest.set(row.kind, row);
+	for (const row of rows) if (!row.hidden && kinds[row.kind]?.override === true) nearest.set(row.kind, row);
 	for (const kind of makes ?? [])
-		if (kinds[kind]?.stacking === "nearest" && !nearest.has(kind)) nearest.set(kind, undefined);
+		if (kinds[kind]?.override === true && !nearest.has(kind)) nearest.set(kind, undefined);
 	return [...nearest].map(([kind, row]) => ({ kind, row }));
 }
 
@@ -88,7 +88,8 @@ function Applied({
 	const { kind, row } = entry;
 	const here = row !== undefined && row.from === null;
 	const override = !here && makes !== undefined && mayMake(makes, { name: kind });
-	const link = here && !row.fixed && ws !== undefined ? withTicks(ws, "link") : undefined;
+	// "Use inherited": the one here is deleted (removing is deleting), so the one from above applies again.
+	const move = here && !row.fixed && ws !== undefined ? withTicks(ws, "move") : undefined;
 	return (
 		<Stack
 			data-coding-applies={kind}
@@ -114,12 +115,12 @@ function Applied({
 						{t("overrideHere")}
 					</Button>
 				) : null}
-				{link === undefined || row === undefined ? null : (
+				{move === undefined || row === undefined ? null : (
 					<Button
 						data-coding-use-inherited={kind}
 						disabled={action.pending}
 						hierarchy="secondary"
-						onClick={() => action.run((ctx) => link.unlinkThing({ thing: row.thing }, ctx))}
+						onClick={() => action.run((ctx) => move.removeThing({ thing: row.thing }, ctx))}
 					>
 						{t("useInherited")}
 					</Button>

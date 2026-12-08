@@ -124,7 +124,7 @@ describe("the coding app's main area", { skip: BROWSER_SKIP }, () => {
 				const { browser } = w.page;
 				// p3's fixed Defaults: their kind has no view, so the order ends at Settings.
 				const defaults = await w.store(
-					async (store, ctx) => (await store.links.here.page({ workspace: w.p3 }, 1, ctx)).items[0]!.thing,
+					async (store, ctx) => (await store.places.here.page({ workspace: w.p3 }, 1, ctx)).items[0]!.thing,
 				);
 				await w.page.open(pathTo([w.pi, w.coding, w.p3], `/t/${defaults}?app=p4.coding.app`));
 				await browser.wait(
@@ -145,7 +145,7 @@ describe("the coding app's main area", { skip: BROWSER_SKIP }, () => {
 			const { browser } = w.page;
 			// p3's fixed Defaults: their kind has no view, so the order ends at Settings.
 			const defaults = await w.store(
-				async (store, ctx) => (await store.links.here.page({ workspace: w.p3 }, 1, ctx)).items[0]!.thing,
+				async (store, ctx) => (await store.places.here.page({ workspace: w.p3 }, 1, ctx)).items[0]!.thing,
 			);
 			await w.page.open(pathTo([w.pi, w.coding, w.p3], `/t/${defaults}?app=p4.coding.app`));
 			await browser.wait(`document.querySelector("[data-coding-thing-settings]") !== null`);
@@ -165,9 +165,9 @@ describe("the coding app's main area", { skip: BROWSER_SKIP }, () => {
 		try {
 			const { browser } = w.page;
 			await w.page.open(w.at([w.pi, w.coding]));
-			await browser.wait(`document.querySelector("[data-coding-empty='first-login']") !== null`);
+			await browser.wait(`document.querySelector("[data-sessions-first-login]") !== null`);
 			await testModelProvider(w.page.server, { workspace: w.coding, by: w.page.as }, context);
-			await browser.wait(`document.querySelector("[data-coding-empty='first-login']") === null`);
+			await browser.wait(`document.querySelector("[data-sessions-first-login]") === null`);
 			assert.deepEqual(browser.errors, []);
 			assert.deepEqual(w.page.server.errors, []);
 		} finally {
@@ -181,11 +181,13 @@ describe("the coding app's main area", { skip: BROWSER_SKIP }, () => {
 			const { browser } = w.page;
 			const start = w.at([w.pi, w.coding]);
 			await w.page.open(start);
-			await browser.wait(`document.querySelector("[data-coding-start] [data-coding-new-project]") !== null`);
-			await browser.click("[data-coding-start] [data-coding-new-project]");
-			await browser.wait(`document.querySelector("[data-coding-new-project-sheet]") !== null`);
-			await browser.type("[data-coding-project-name]", "pi-mono");
+			// Nothing recommended at Coding: "+ New" opens the sheet's list at once.
+			await browser.wait(`document.querySelector("[data-coding-start] [data-things-new]") !== null`);
+			await browser.click("[data-coding-start] [data-things-new]");
+			await browser.click('[data-things-places] [data-things-make="p4.coding.project"]');
+			await browser.wait(`document.querySelector("[data-coding-folder]") !== null`);
 			await browser.type("[data-coding-folder]", "/home/anna/pi-mono");
+			await browser.wait(`document.querySelector("[data-coding-project-next]:not([disabled])") !== null`);
 			await browser.click("[data-coding-project-next]");
 			await browser.wait(
 				`document.querySelector("[data-coding-project-folder]")?.textContent.includes("/home/anna/pi-mono")`,

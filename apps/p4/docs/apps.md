@@ -18,7 +18,7 @@ With `root` an app is **anchored** to a workspace kind; without, it is **global*
 
 ```tsx
 // coding/web.tsx
-appView(self, { app: CODING_APP, title: messages.message("app"), Icon: CodeIcon, View: CodingApp,
+appView(self, { app: CodingApp, title: messages.message("app"), Icon: CodeIcon, View: CodingAppView,
   root: Coding, route: codingRoute });
 
 // apps.ts: what the app gets
@@ -39,10 +39,14 @@ openTarget" says.
 ## Which app draws
 
 First match (`pickApp`):
-1. `?app=<id>` naming a registered app; its `root` is the nearest path row of its root kind, else `null`.
+1. `?app=<id>` naming a registered app; its `root` is the nearest path row of its root kind or naming it in Opens with,
+   else `null`.
 2. `?view=<id>`: no app; the target's view by the order.
-3. The path's nearest anchored app: the deepest path row, present or inert, whose kind roots an app.
-4. No app: the target's view by the order, ending at Settings.
+3. The path's nearest app: the deepest path row, present or inert, whose Opens with names a registered app (it holds
+   below; on one row it wins over the kind's anchoring) or whose kind roots an app. An app picked by an Opens with is
+   rooted at the highest row of the run naming it (a view Opens with passes, another app ends the run).
+4. No app: the target's view by the order, ending at Settings (a view Opens with is read there, for its workspace
+   only).
 
 ```text
 /w/<pi>/<coding>/<project>/<deploy-fix>?app=p4.coding.app             the coding app on Deploy fix
@@ -78,12 +82,15 @@ drawing the page.
 - **Navigate by path, keep the app** ([page.md "The address and openTarget"](page.md#the-address-and-opentarget)).
   A link names the app: `targetPath(ids, target, { kind: "app", app })`. `openTarget` keeps `?app=` while `keepsApp`
   holds (the path still has the root kind; a global app always).
-- **Gears open the app's settings screen.** A workspace's gear is `route.go("settings")`; the screen's "All settings"
+- **Gears open the app's settings screen.** A workspace's gear is `route.go(SETTINGS)` (`SETTINGS`: `{ kind: "settings" }`, the app's tagged piece); the screen's "All settings"
   and a hosted thing's gear open the Settings face with `openTarget(target, { kind: "settings" })`, leaving the app.
 - **Workspaces an app needs come from a starter pass:** `coding/starter.ts` makes a Pi's Coding once and records it,
   so a removed Coding never returns.
 - **Desktop and phone.** From 48rem the rail is a sidebar; below, a left drawer that is a sheet
   ([page.md "Back and history"](page.md#back-and-history)), closed through the sheet when the viewport widens.
+- **A session's side pane** (the coding app's): the side entries of `SessionParts`, their open tab and piece in the
+  app's piece (`~side/<part>/…`); on a phone a sheet whose own entry alone names `~side`, every move inside it a
+  replace (target §20, "The session frame").
 - **No app inside a tab.** A Super Admin tab shows the target's own view. Where an app would draw the target's full
   page (`pickApp` with no face over its path rows), the tab header offers **Open in {app}**, a push, so Back returns to
   the tab (`admin/admin-tabs.tsx`, `useAppOf`).
@@ -112,15 +119,27 @@ list the roots the reader reaches, walk as the switcher does (`chrome/app-reach.
 
 ### Settings screens
 
-One per level, in the app's piece, generic: `coding/settings-screen.tsx` imports no kind.
-1. **Read the effective value:** one whole `useThings(level)` (nearest last); per kind whose `stacking` is `nearest`
+An app's settings screen applies the generic Settings' rules (`WhatIsHere`'s Applies here, target §18) through the
+things layer's one rule set, `overrideStateOf` (`/v1/web`), so the two never drift (the coding app's settings sheet
+does with ERNDL-1503 step 4b, planned; until then `coding/applies-here.tsx` keeps its own rule and "Use inherited"):
+1. **Read the effective value:** one whole list of the level's things (nearest last); per `override` kind
    (`ThingKindsView`), the last row not hidden applies, labelled with `FromLabel`.
 2. **Write only at the level.** A thing from above shows its Settings part read-only (`ThingPart`'s `readOnly`).
-   "Override here" is `<AddThing workspace={level} kind={{ kind: "thing", name: kind }} />`, the kind's make step;
-   "Use inherited" (here, not fixed) is `unlinkThing({ thing })`.
-3. **A kind in `makes` with none applying is still listed,** so "Override here" stays offered.
+   Override here is `<AddThing workspace={level} start={{ kind, overrides }} />`: the kind's make form starts from
+   the one in effect it overrides (`MakeProps.overrides`; never a hidden one: Make one here starts from the kind's
+   defaults). Use the one above again (here, not fixed, Move) confirms whose apply after, then `removeThing({ thing })`
+   deletes the one confirmed.
+3. **A kind in `makes` with none applying is still listed,** so Make one here stays offered; the hidden ones from above
+   get Show (never Hide on a shown override thing).
 4. **Things from above get Hide switches:** `useManagedThings(level, { from: "above" })` (bare rows too), `hideThing`.
 5. **Each control needs its tick** (`withTicks`, `mayMake`): nothing is offered and then refused.
+6. **A place opens with an app** where its General's Opens with names one (`{ kind: "app", app }`): the app draws the
+   place and everything below it ("Which app draws").
+
+**Careful in a quiet place.** Where "Show things from above" is off (`showsThings: false`), the ones from above are
+hidden, and "Make one here" starts from the kind's defaults, never from a hidden one above. For coding tools that is
+every tool on, bash included, even where Pi's have bash off. To start from the one above, Show it first (Show on its
+row under Applies here); it then applies, and Override here starts from it.
 
 ## Latency and cost
 
@@ -149,7 +168,7 @@ function Rail({ root }: { readonly root: WorkspaceId }) {
 </RailTreeProvider>
 ```
 
-**A focus with no view left empty.** The behaviour to match: `coding/coding-app.tsx:89-129` (not its nested
+**A focus with no view left empty.** The behaviour to match: `coding/coding-app.tsx:112-158` (not its nested
 ternaries).
 
 ```tsx
@@ -170,29 +189,32 @@ return <HostedView target={focus} view={pick.shown.entry.view} piece={route.inne
 // wrong: the gear opens the full-page Settings face
 host.openTarget({ kind: "workspace", workspace: level }, { kind: "settings" });
 // right: the level's screen in the app's piece ("All settings" leads to the face)
-route.go("settings");
+route.go(SETTINGS); // { kind: "settings" }
 ```
 
 **A segment that names nothing here.** `~settings` on a thing's address falls back in place:
-`useEffect(() => { if (route.value === "settings") route.replace("main"); }, [route]);`
+`useEffect(() => { if (route.value.kind === "settings") route.replace(MAIN); }, [route]);`
 
 Addresses built from an id and frames not keyed by their target: [page.md "Footguns"](page.md#footguns).
 
 ## Reference code
 
 - Registration: `admin/web.tsx:12-21` (global), `coding/web.tsx:16-30` (anchored, its own registry served by `compose`).
-- `AppProps` dispatch: `coding/coding-app.tsx:36-81` (`root === null` empty state, one provider keyed by root, the
-  main area by focus and path row kind; the fallback for other targets follows at `:89-129`).
-- Route shapes: `coding/app-route.ts:8-20`; `admin/admin-route.ts:21-96` (tagged piece, `parse` as trust boundary),
+- `AppProps` dispatch: `coding/coding-app.tsx:37-110` (`root === null` empty state, one provider keyed by root, the
+  main area by focus and path row kind; the fallback for other targets follows at `:112-158`).
+- Route shapes: `coding/app-route.ts:9-45`; `admin/admin-route.ts:21-96` (tagged piece, `parse` as trust boundary),
   tested in `admin/test/admin-route.test.ts`.
-- The frame: `coding/app-frame.tsx:21-94`; `coding/rail-tree.tsx:48-139` (each `publish` copies the map and
-  re-renders the rail: fine for a rail, not for a big tree).
+- The frame: `coding/app-frame.tsx:18-93` (the main area at one place in the tree across both forms);
+  `coding/rail-tree.tsx:48-139` (each `publish` copies the map and re-renders the rail: fine for a rail, not for a big
+  tree).
 - Lists: `coding/rail-level.tsx:26-85`, `coding/rail-active.tsx:24-85`
   (paged Selection, `openTarget` where the path is unknown).
-- `coding/session-frame.tsx:28-52` (composer only with `send`); `coding/sheet-make.ts:22-44` (a late make moves
-  nothing).
-- Settings screens: `coding/settings-screen.tsx:51-132` (only `LevelName` reads `info`),
-  `coding/applies-here.tsx:41-139`, `coding/context-list.tsx:15-63`.
+- `coding/session-frame.tsx` (composer only with `send`; `SessionParts` picked by `session-parts.ts`); its side pane's
+  moves `coding/side-moves.ts` (a piece of the address on a desktop, the sheet's own entry on a phone, crossing
+  widths); `things/add-thing.tsx` (`AddThing`'s `added`: a late make opens nothing).
+- Settings screens: `things/what-is-here.tsx` (the generic Settings' parts over `overrideStateOf`),
+  `coding/settings-screen.tsx:51-132` (only `LevelName` reads `info`; its `applies-here.tsx` is the pre-4b rule),
+  `coding/context-list.tsx:15-63`.
 - Once-per-Pi workspace: `coding/starter.ts:33-84`, `coding/test/starter.test.ts`.
 - Super Admin: `admin/admin-context.ts:40-104` (an external store: a tab focus re-renders only rows whose mark changed);
   `admin/admin-tree.tsx:67-112`, `:207-303`, `:483-516` (holds per open node); `admin/admin-actions.tsx:267-363`,
@@ -201,13 +223,12 @@ Addresses built from an id and frames not keyed by their target: [page.md "Footg
 ## Don't copy
 
 - Internals imported by path, the `useDialog` copy:
-  [page.md "Don't copy"](page.md#dont-copy). More by-path imports in the coding app: `coding/project.ts:27`,
-  `project-screen.tsx:10`, `project-make.tsx:11`, `new-session.tsx:18-19`.
+  [page.md "Don't copy"](page.md#dont-copy). One more in the coding app: `coding/project.ts:29`.
 - `admin/admin-tabs.tsx:374-388` rebuilds a narrowed target.
 - `admin/admin-tree.tsx:597`: wraps each row to copy a field it has.
 - `coding/rail-row.tsx:25-31`: a bare `href={address}`, wrong under a framing host's link base; links take
   `useLinkHref()` once per list ([page.md "Back and history"](page.md#back-and-history), `chrome/workspace-switcher.tsx:130-146`).
-- Not models: `admin/admin-tabs.tsx:94-197` (a mutable ref the actions write through); `coding/coding-app.tsx:109-126`
+- Not models: `admin/admin-tabs.tsx:94-197` (a mutable ref the actions write through); `coding/coding-app.tsx:138-155`
   (nested ternaries).
 
 ## Planned

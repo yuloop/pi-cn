@@ -4,9 +4,14 @@
 // orders, inert rows as text, a level on the path opened and then kept, the rows' full-path address with the app kept,
 // a level's own sort, the rail kept while the page loads, an archived focus shown in the app, the sheets' one make and
 // their late makes, an open dropped at its entry's first departure, an app kept only at the address it drew, what
-// counts as a Coding for the starter, the drawer closed on widening, the registry's slot rule and header order, the
-// read mark written by the frame with the rise refusal taken as done, the frame's Quote into its composer and neither a
-// Quote nor a composer without Send, code mode's card with its result, and the flat settings screens (ERNDL-1279: the
+// counts as a Coding for the starter, the drawer closed on widening, the header items' order after the gear, a swapped
+// transcript winning by its declaration, the read mark written by the frame with the rise refusal taken as done, the
+// frame's Quote into its composer and neither a Quote nor a composer without Send, the side pane (a phone's moves
+// inside the sheet replace, a pasted link's pane opens as the sheet, widening keeps the pane, a gone entry's tab gives
+// way at its kept piece, the last one going closes the pane, a part contributed twice kept once, `~side` written once
+// the sheet opened and nothing left waiting by a refused one, an open clearing `~side` under the sheet, a denied
+// session releasing the sheet, `~side` with no Coding falling back, the drawer named and the panel tied to its tab, a
+// drag of one pointer storing once), code mode's card with its result, and the flat settings screens (ERNDL-1279: the
 // gears in the app's piece, the phone start's, a hosted thing's its own Settings face, All settings, `~settings` on a
 // thing, the effective thing, read-only from above and its drafts, Override here where none applies and its prefill,
 // Use inherited's ticks, From above's Hide switches, the Adds, hidden providers, the picker with no models left), and
@@ -21,6 +26,8 @@ const PROJECT = [`${C}/test/project.test.ts`];
 const APP = [`${C}/test/coding-app.test.ts`];
 const RAIL = [`${C}/test/rail.test.ts`];
 const FRAME = [`${C}/test/session-frame.test.ts`];
+const SIDE_PANE = [`${C}/test/side-pane.test.ts`];
+const SIDE_SHEET = [`${C}/test/side-sheet.test.ts`];
 const SCREEN = [`${C}/test/settings-screen.test.ts`];
 const APPLIES = [`${C}/test/applies-here.test.ts`];
 const READ_ONLY = [`${C}/test/read-only-defaults.test.ts`];
@@ -75,23 +82,16 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a session focus draws the session frame",
 		file: `${C}/coding-app.tsx`,
-		find: "if (kind === SessionWorkspace.name)\n",
-		replace: "if (false)\n",
+		find: 'if (focus.kind === "workspace" && sessionFocus)',
+		replace: "if (false)",
 		tests: APP,
 	},
 	{
-		rule: "a project focus draws the project screen",
-		file: `${C}/coding-app.tsx`,
-		find: "if (kind === Project.name) return",
-		replace: "if (false) return",
-		tests: APP,
-	},
-	{
-		rule: "the first-login ask shows only while no model reaches a new session",
-		file: `${C}/first-login.tsx`,
-		find: "rows.length > 0",
-		replace: "rows.length >= 0",
-		tests: APP,
+		rule: "a project focus draws the project kind's own view",
+		file: `${C}/web.tsx`,
+		find: 'views: [{ view: ProjectView, title: messages.message("projectView"), View: ProjectScreen }],',
+		replace: "views: [],",
+		tests: [`${C}/test/project-view.test.ts`],
 	},
 	{
 		rule: "sessions aren't level rows",
@@ -141,20 +141,6 @@ const MUTATIONS: readonly Mutation[] = [
 		find: "return inApp && still ? <App page={kept.current!} /> : <NotAvailable />;",
 		replace: "return <NotAvailable />;",
 		tests: APP,
-	},
-	{
-		rule: "one make at a time from a sheet",
-		file: `${C}/project-make.tsx`,
-		find: `const ready = folder.startsWith("/") && !blocked;`,
-		replace: `const ready = folder.startsWith("/");`,
-		tests: [`${C}/test/sheet-make.test.ts`],
-	},
-	{
-		rule: "a make that finishes after its sheet closed moves nothing",
-		file: `${C}/sheet-make.ts`,
-		find: "if (current.current) navigate(path);",
-		replace: "navigate(path);",
-		tests: [`${C}/test/sheet-make.test.ts`],
 	},
 	{
 		rule: "an open is dropped at the first departure from the entry it was asked from",
@@ -213,11 +199,143 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: RAIL,
 	},
 	{
-		rule: "the first transcript in plugin order is used",
-		file: `${C}/session-parts.ts`,
-		find: "transcript ??= entry.Transcript;",
-		replace: "transcript = entry.Transcript;",
-		tests: [`${C}/test/session-parts.test.ts`, ...FRAME],
+		rule: "a declared replacement wins whatever its place in plugin order",
+		file: "src/web/components.ts",
+		find: "return new Map([...plain, ...replacing]);",
+		replace: "return new Map([...replacing, ...plain]);",
+		tests: ["test/components.test.ts"],
+		fails: "the override wins after its owner",
+	},
+	{
+		rule: "a session part contributed twice is kept once",
+		file: "plugins/transcript/session-parts.ts",
+		find: "plugins: [taken, plugin] });\n\t\t\t\tcontinue;",
+		replace: "plugins: [taken, plugin] });",
+		tests: ["plugins/transcript/test/session-parts.test.ts"],
+		fails: "each part once",
+	},
+	{
+		rule: "on a phone an entry's go replaces the sheet's entry, keeping the sheet",
+		file: `${C}/side-moves.ts`,
+		find: 'if (how === "push" && !narrow) route.go(sideOf(shown.part), piece);',
+		replace: 'if (how === "push") route.go(sideOf(shown.part), piece);',
+		tests: SIDE_SHEET,
+		fails: `document.querySelector("[data-side-page='start-next']") !== null`,
+	},
+	{
+		rule: "a pasted link's pane opens on a phone as the sheet",
+		file: `${C}/side-moves.ts`,
+		find: "openSheet(value.part, inner);",
+		replace: "",
+		tests: SIDE_SHEET,
+		fails: `document.querySelector("[data-coding-side-sheet] [data-side-page='p2']") !== null`,
+	},
+	{
+		rule: "widening keeps the side pane open",
+		file: `${C}/side-moves.ts`,
+		find: 'sheet.close();\n\t\tif (value.kind === "side") route.replace(value, inner);',
+		replace: "sheet.close();",
+		tests: SIDE_SHEET,
+		fails: `~side/p4-test-coding-side.notes/start-next?app=p4.coding.app"`,
+	},
+	{
+		rule: "the tab of an entry whose plugin went gives way to the first remaining one",
+		file: `${C}/side-moves.ts`,
+		find: "const next = kept.last === missing ? entries[0] : undefined;",
+		replace: "const next = kept.last === missing ? undefined : undefined;",
+		tests: SIDE_PANE,
+		fails: `document.querySelector("[data-side-page='start-next']") !== null`,
+	},
+	{
+		rule: "the remaining tab takes the gone one's place at its kept piece",
+		file: `${C}/side-moves.ts`,
+		find: "route.replace(sideOf(next.part), kept.pieces.get(next.part) ?? []);",
+		replace: "route.replace(sideOf(next.part), []);",
+		tests: SIDE_PANE,
+		fails: `document.querySelector("[data-side-page='start-next']") !== null`,
+	},
+	{
+		rule: "the last entry going closes the phone's sheet (it goes back)",
+		file: `${C}/side-moves.ts`,
+		find: "else if (sheet.isOpen(SHEET)) {",
+		replace: "else if (false) {",
+		tests: SIDE_PANE,
+		fails: "the last entry's close",
+	},
+	{
+		rule: "the phone's sheet's `~side` is written once that sheet has opened",
+		file: `${C}/side-moves.ts`,
+		find: "\t\tsheet.open(SHEET, { ended });",
+		replace: "\t\tsheet.open(SHEET, { ended });\n\t\troute.replace(sideOf(part), piece);",
+		tests: SIDE_SHEET,
+		fails: "the close, then the open",
+	},
+	{
+		rule: "an open whose sheet was refused leaves nothing waiting",
+		file: `${C}/side-moves.ts`,
+		find: "if (pending.current === asked) pending.current = undefined;",
+		replace: "",
+		tests: SIDE_SHEET,
+		fails: `document.querySelector("[data-coding-side-sheet] [data-side-entry='notes']") !== null`,
+	},
+	{
+		rule: "an open on a phone clears `~side` from the entry under the sheet",
+		file: `${C}/side-moves.ts`,
+		find: 'if (route.value.kind === "side") route.replace(MAIN);',
+		replace: "",
+		tests: SIDE_SHEET,
+		// One path for every open: a pasted link's (its case fails first) and a toggle's from an older desktop entry.
+		fails: "a pasted link's pane on a phone",
+	},
+	{
+		rule: "a denied session's frame releases its side pane's sheet",
+		file: `${C}/session-frame.tsx`,
+		find: 'if (held.kind === "denied") return <Empty data="not-available" text={t("notAvailable")} />;',
+		replace:
+			'if (held.kind === "denied") return (<><Empty data="not-available" text={t("notAvailable")} />{parts === undefined ? null : <div hidden><FrameBody held={held} parts={parts} route={route} session={session} sideWidth={sideWidth} /></div>}</>);',
+		tests: SIDE_SHEET,
+		fails: `document.querySelector("[data-coding-side-sheet]") === null`,
+	},
+	{
+		rule: "`~side` falls back where no Coding is on the path",
+		file: `${C}/coding-app.tsx`,
+		find: "if (straySide) route.replace(MAIN);",
+		replace: "if (straySide && root !== null) route.replace(MAIN);",
+		tests: SIDE_PANE,
+		// The page still at the address it was given, where the fallback's wait stopped.
+		fails: "/-/~side/example.pane, screenshot",
+	},
+	{
+		rule: "the phone's drawer is named by its shown entry, also with tabs",
+		file: `${C}/side-pane.tsx`,
+		find: "aria-label={text(props.shown.title)}\n\t\t\t\t\t\tclassName={styles.sideSheet}",
+		replace: "className={styles.sideSheet}",
+		tests: SIDE_SHEET,
+		fails: "the drawer's name",
+	},
+	{
+		rule: "the shown entry is its tab's panel",
+		file: `${C}/side-pane.tsx`,
+		find: "<Tabs.Panel className={styles.sideBody} data-coding-side-panel={shown.part} value={shown.part}>\n\t\t\t\t{entry}\n\t\t\t</Tabs.Panel>",
+		replace: "<div className={styles.sideBody} data-coding-side-panel={shown.part}>\n\t\t\t\t{entry}\n\t\t\t</div>",
+		tests: SIDE_PANE,
+		fails: "the panel is the Notes tab's",
+	},
+	{
+		rule: "a drag follows one pointer and stores its width once",
+		file: `${C}/side-divider.tsx`,
+		find: "if (event.button !== 0 || dragging.current !== undefined) return;",
+		replace: "if (event.button !== 0) return;",
+		tests: SIDE_PANE,
+		fails: "one write, where it let go",
+	},
+	{
+		rule: "header items after the gear",
+		file: `${C}/session-header.tsx`,
+		find: "\t\t\t<SettingsGear name={info?.name} />\n\t\t\t{items.map(({ part, component: Item }) => (\n\t\t\t\t<span data-coding-header-item={part} key={part}>\n\t\t\t\t\t<Item session={session} />\n\t\t\t\t</span>\n\t\t\t))}",
+		replace:
+			"\t\t\t{items.map(({ part, component: Item }) => (\n\t\t\t\t<span data-coding-header-item={part} key={part}>\n\t\t\t\t\t<Item session={session} />\n\t\t\t\t</span>\n\t\t\t))}\n\t\t\t<SettingsGear name={info?.name} />",
+		tests: FRAME,
 	},
 	{
 		rule: "header items in plugin order",
@@ -229,15 +347,15 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the frame quotes an answer into its composer",
 		file: `${C}/session-frame.tsx`,
-		find: "(quote) => composer.current?.quote(quote)",
+		find: "(quoted: Quote) => composer.current?.quote(quoted)",
 		replace: "() => undefined",
 		tests: FRAME,
 	},
 	{
 		rule: "no composer of any kind for a reader who may not write",
 		file: `${C}/session-frame.tsx`,
-		find: "{writes ? <Composer",
-		replace: "{true ? <Composer",
+		find: "{writes ? (",
+		replace: "{true ? (",
 		tests: FRAME,
 	},
 	{
@@ -271,7 +389,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the gear opens the level's settings screen in the app's piece",
 		file: `${C}/coding-app.tsx`,
-		find: 'value={() => route.go("settings")}',
+		find: "value={() => route.go(SETTINGS)}",
 		replace: "value={() => {}}",
 		tests: SCREEN,
 	},
@@ -292,8 +410,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "what applies is the last row not hidden",
 		file: `${C}/applies-here.tsx`,
-		find: 'if (!row.hidden && kinds[row.kind]?.stacking === "nearest")',
-		replace: 'if (kinds[row.kind]?.stacking === "nearest")',
+		find: "if (!row.hidden && kinds[row.kind]?.override === true)",
+		replace: "if (kinds[row.kind]?.override === true)",
 		tests: APPLIES,
 	},
 	{
@@ -311,17 +429,17 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: APPLIES,
 	},
 	{
-		rule: "Use inherited needs Link and a thing that isn't fixed",
+		rule: "Use inherited needs Move and a thing that isn't fixed",
 		file: `${C}/applies-here.tsx`,
-		find: 'here && !row.fixed && ws !== undefined ? withTicks(ws, "link") : undefined',
+		find: 'here && !row.fixed && ws !== undefined ? withTicks(ws, "move") : undefined',
 		replace: 'here && ws !== undefined ? withTicks(ws, "read") : undefined',
 		tests: APPLIES,
 	},
 	{
 		rule: "Override here starts from the values above",
-		file: "plugins/sessions/defaults-form.tsx",
-		find: "value={defaults ?? NEW_DEFAULTS}",
-		replace: "value={NEW_DEFAULTS}",
+		file: "plugins/things/overridden-start.ts",
+		find: "if (start === undefined && value !== undefined) setStart(value);",
+		replace: "if (start === undefined && value !== undefined) setStart(first);",
 		tests: APPLIES,
 	},
 	{
@@ -348,7 +466,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "Override here stays offered where none applies",
 		file: `${C}/applies-here.tsx`,
-		find: 'if (kinds[kind]?.stacking === "nearest" && !nearest.has(kind)) nearest.set(kind, undefined);',
+		find: "if (kinds[kind]?.override === true && !nearest.has(kind)) nearest.set(kind, undefined);",
 		replace: "if (false) nearest.set(kind, undefined);",
 		tests: APPLIES,
 	},
@@ -395,17 +513,17 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: SECTIONS,
 	},
 	{
-		rule: "Here's Add needs Make or Link",
+		rule: "Here's Add needs something to make",
 		file: `${C}/here-things.tsx`,
-		find: "(makes !== undefined && makes.length > 0) ||",
-		replace: "true ||",
+		find: "const mayAdd = makes !== undefined && makes.length > 0;",
+		replace: "const mayAdd = true;",
 		tests: SECTIONS,
 	},
 	{
-		rule: "Model providers' Add needs a provider kind to make or Link",
+		rule: "Model providers' Add needs a provider kind to make",
 		file: `${C}/model-providers.tsx`,
-		find: "makes?.some((name) => kinds[name]?.implements === ModelProviderV1.name) ||",
-		replace: "true ||",
+		find: "const mayAdd = makes?.some((name) => kinds[name]?.implements === ModelProviderV1.name) === true;",
+		replace: "const mayAdd = true;",
 		tests: SECTIONS,
 	},
 	{
@@ -418,8 +536,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "~settings on a thing falls back to the main area",
 		file: `${C}/coding-app.tsx`,
-		find: 'if (settings) route.replace("main");',
-		replace: 'if (false) route.replace("main");',
+		find: "if (settings) route.replace(MAIN);",
+		replace: "if (false) route.replace(MAIN);",
 		tests: SCREEN,
 	},
 	{
@@ -429,6 +547,28 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "\tmin-block-size: 0;\n}\n\n.sidebar",
 		tests: APP,
 		fails: "the coding app fills the main area",
+	},
+	{
+		rule: "the project's make form sends the model it shows, never leaves it to the server's nearest defaults",
+		file: `${C}/project-make.tsx`,
+		find: "\t\t\t\t\tmodel: shownModel,\n",
+		replace: "\t\t\t\t\t...(model === undefined ? {} : { model }),\n",
+		tests: [`${C}/test/project-make.test.ts`],
+	},
+	{
+		rule: "the project's make form holds Make until the nearest readable defaults are known",
+		file: `${C}/project-make.tsx`,
+		find: 'const ready = folder.startsWith("/") && known && !blocked;',
+		replace: 'const ready = folder.startsWith("/") && !blocked;',
+		tests: [`${C}/test/project-make.test.ts`],
+	},
+	{
+		rule: "ERNDL-1547: the agents' project make passes `private` on: Private in its make's commit when asked",
+		file: `${C}/worker.ts`,
+		find: "execute: async ({ workspace, name, ...input }, _api, context) => {",
+		replace: "execute: async ({ workspace, name, private: _, ...input }, _api, context) => {",
+		tests: [`${C}/test/worker.test.ts`],
+		fails: "the project made Private in its make's commit",
 	},
 ];
 

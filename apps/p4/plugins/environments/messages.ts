@@ -1,12 +1,13 @@
-// The environments plugin's texts people see (decision 65): the machine interface's ticks, as Who may shows them, the
-// add dialog's heading of the machines' group, This device's title, and what a refused machine says. Imported by the
-// contract and by every facet that renders.
+// The environments plugin's texts people see (decision 65): the machine interface's ticks' labels, the add dialog's
+// heading of the machines' group, This device's title, and what a refused machine says. Imported by the contract and by
+// every facet that renders.
 
 import { environmentsPlugin } from "./plugin.ts";
 
 /** The environments plugin's texts, by key. */
 export const messages = environmentsPlugin.messages({
 	en: {
+		tickRead: "See",
 		tickUse: "Use",
 		tickWork: "Work here",
 		machines: "Machines",
