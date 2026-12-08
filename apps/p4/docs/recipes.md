@@ -672,7 +672,9 @@ apps"](target-api.md#views-and-apps).
 
 What an app shows on every screen (a sidebar, a phone's drawer) is held by the app's frame, at its root, for the app's
 whole life, and passed down by context: a drawer reopened, or a navigation inside the app, sends nothing. The example
-is the coding app's rail: `plugins/coding/rail-tree.tsx:48-141` and `plugins/coding/coding-app.tsx:37-110`.
+is the coding app's rail: `plugins/coding/rail-data.tsx` (`RailProvider`, `useRailModel`) and
+`plugins/coding/coding-app.tsx` (`Frame`). A group of your own in the coding rail holds the same way, through its
+section's `Hold` ([my own group in the coding rail](#i-want-my-own-group-in-the-coding-rail)).
 
 - Expansion state lives in the frame too; no cache of your own (the frame's holds are the page's, `useHeld`).
 - A paged list without `screen` belongs to the history entry: right for a view's own list, wrong for an app's chrome.
@@ -730,9 +732,10 @@ See: target [§18](target-api.md#18-reusing-built-ins) ("A component's token is 
 ### I want a settings screen per level in my app
 
 An app shows one settings screen per level in its own piece of the address (Back returns, a link names it): for each
-kind that stacks `nearest`, the thing that applies, read-only from above, with "Override here" and "Use inherited".
-The hub app shows the built-in `Settings` under `~settings`; the flat screen to copy is
-`plugins/coding/settings-screen.tsx:51-132` with `plugins/coding/applies-here.tsx`.
+`override` kind, the thing that applies, read-only from above, with Change here and Use the one above again, by the
+things layer's one rule set (`overrideStateOf`, `onePerPlaceStateOf`, `/v1/web`). The hub app shows the built-in
+`Settings` under `~settings`; the coding app's sheet is the one to read: `plugins/coding/settings-model.ts` (the rules,
+pure) and `plugins/coding/settings-sheet.tsx` (the route moves).
 
 ```ts
 // rc-team/hub-route.ts
@@ -752,9 +755,129 @@ export const hubRoute: RouteShape<HubMode> = {
 
 - A thing the app hosts has no level screen: its gear opens its own Settings face, `openTarget(target, { kind:
   "settings" })`.
+- In the coding app you don't build a screen: you add a section to its sheet ([a section in the coding app's
+  settings](#i-want-a-section-in-the-coding-apps-settings)).
 
-See: target [§20 "Flat settings screens"](target-api.md#flat-settings-screens),
-[§18](target-api.md#18-reusing-built-ins) (`ThingPart`'s `readOnly`).
+See: target [§20 "The settings sheet"](target-api.md#the-settings-sheet),
+[§18](target-api.md#18-reusing-built-ins) (`ThingPart`'s `readOnly`, `overrideStateOf`).
+
+### I want a section in the coding app's settings
+
+A contribution to the coding app's registries (this recipe and the three after it) needs the coding plugin installed:
+on a Pi without it, it is reported (`registry_undeclared`) and ignored.
+
+The coding app's settings sheet draws the sections `CodingSettings` (`/v1/web`) holds, at the levels each names (`root`:
+the rail's root; `place`; `session`), by `order` (the built-ins: Model and folder 10, Tools 20, Model providers 30,
+Machines 40, Instructions 50, AGENTS.md files 55). A standard section names a thing kind or an interface: the sheet
+claims its things and draws them with the kind's own Settings part (an `override` kind: the one in effect with Change
+here and Use the one above again; a `onePerPlace` kind: the stacked ones; any other: the list with Add and Hide). A
+custom section is your component.
+
+```tsx
+// rc-team/coding.tsx
+export const MOTD_SECTION: CodingSettingsSection = {
+	id: teamPlugin.id("motd"),
+	title: messages.message("motdSection"),
+	description: messages.message("motdLine"),
+	order: 60,
+	levels: ["root", "place"],
+	type: "kind",
+	kind: MotdKind,
+};
+// rc-team/web.tsx
+	self.contribute(CodingSettings, [MOTD_SECTION]);
+```
+
+- A custom one: `{ id, title, order, levels, type: "custom", Section, Summary }`, each given `{ workspace }`;
+  `Summary` is the phone list's line (a standard section's is the sheet's own unless you give one).
+- What no section claims shows under Other things here and From above; a section is read only without the reader's
+  ticks, never hidden.
+
+See: target [§20 "The settings sheet"](target-api.md#the-settings-sheet), [apps.md "Settings
+screens"](apps.md#settings-screens).
+
+### I want my workspace kind's rows to look different in the rail
+
+The coding rail draws a row's icon and its line (its end: a count, a status, a time) from `CodingRailRows` (`/v1/web`),
+one entry per kind, the first in plugin order winning a kind; without one, the kind's own icon and no line.
+
+```tsx
+// rc-team/coding.tsx
+export const TEAM_ROWS: CodingRailRow = { kind: Team.name, Icon: () => <GroupIcon />, Line: TeamLine };
+// rc-team/web.tsx
+	self.contribute(CodingRailRows, [TEAM_ROWS]);
+```
+
+- `Icon` and `Line` get `{ row }` (a `RailRow`: a workspace, or in the things view a thing); a thing kind's entry styles
+  its rows in the things view.
+- A line that holds something holds per row while the row shows: keep it cheap (a session's time is the coding plugin's
+  own entry, from the row's facts, holding nothing).
+
+See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The coding app's own registries").
+
+### I want a menu item on the coding rail's rows
+
+A row's menu (right click or ⋯; a long press on a phone) shows the base items by the roles rules, then your
+`CodingRailActions` (`/v1/web`) by `order` (50-89 sit between Copy link and Hide): on every row, or where `appliesTo`
+holds; a kind's own items go in its `CodingRailRows` entry's `actions`.
+
+```tsx
+// rc-team/coding.tsx
+export const OPEN_BOARD: RailAction = {
+	id: teamPlugin.id("open-board"),
+	title: messages.message("openBoard"),
+	order: 60,
+	appliesTo: (row) => row.kind === "workspace" && row.workspaceKind === Team.name,
+	run: async (row) =>
+		navigate(targetPath(row.path, { kind: "workspace", workspace: row.workspace }, { kind: "view", view: BoardView })),
+};
+// rc-team/web.tsx
+	self.contribute(CodingRailActions, [OPEN_BOARD]);
+```
+
+- `run` gets the row and a context; a refusal it throws shows above the menu's items, the menu staying open.
+- The menu's ticks are read when it opens: an item of yours checks its own (a call refused says so).
+
+See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The rail").
+
+### I want my own group in the coding rail
+
+The rail draws the groups `CodingRailSections` (`/v1/web`) holds, by `order`: Active is 10 and Places (the tree) 50,
+the coding plugin's own entries, so yours sits above, between or below them; a person who hides the tree leaves the
+rail to the other groups.
+
+```tsx
+// rc-team/coding.tsx
+function TeamsHold({ root }: { readonly root: WorkspaceId }) {
+	useWorkspace(root, CHILDREN);
+	return null;
+}
+
+/** The teams right below the root, each a rail row. */
+function TeamsSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
+	const held = useWorkspace(root, CHILDREN);
+	const children = useWatch(held.kind === "ready" ? held.ref.children : undefined)?.rows ?? [];
+	return children
+		.filter((child) => child.kind === Team.name)
+		.map((child) => <RailRowView key={child.workspace} model={model} row={teamRow(root, child)} />);
+}
+export const TEAMS_SECTION: CodingRailSection = {
+	id: teamPlugin.id("teams"),
+	title: messages.message("teams"),
+	order: 20,
+	Section: TeamsSection,
+	Hold: TeamsHold,
+};
+// rc-team/web.tsx
+	self.contribute(CodingRailSections, [TEAMS_SECTION]);
+```
+
+- Hold in `Hold` and read the same hold in `Section`: the frame renders `Hold` for the app's life, so a phone's drawer
+  (which unmounts the sections when closed) reopens with nothing sent.
+- Draw rows through `RailRowView` with the model: they get the row look, the link (Opens with included) and the menu.
+
+See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The coding app's own registries", "The rail"),
+[apps.md "The rail's extension points"](apps.md#the-rails-extension-points).
 
 ---
 
@@ -1691,8 +1814,8 @@ See: target [§9 "Reaching the worker"](target-api.md#reaching-the-worker),
 ### I want to keep a secret for a thing
 
 `Secrets` (`/v1/server`, server code only) keeps bytes for an ordinary thing in Pi's file vault: `put` answers an opaque
-`token` (and a revision) that your plugin keeps in its store; `withSecret` hands the value to a callback and zeroes it
-after; `replace` (with the revision read) and `remove` change it. The secret goes with its thing.
+`token` that your plugin keeps in its store; `withSecret` hands the value to a callback and zeroes it
+after; `replace` and `remove` change it. The secret goes with its thing.
 
 ```ts
 // rc-ops/test/ops.test.ts
@@ -1709,7 +1832,7 @@ describe("a secret", () => {
       const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
       await until(vault, (id) => id !== "", within("the file vault", ctx));
       const secrets = await ctx.get(Secrets, {});
-      const { token } = await secrets.put({ thing: notebook, value: new TextEncoder().encode("sk-123") }, ctx);
+      const token = await secrets.put({ thing: notebook, value: new TextEncoder().encode("sk-123") }, ctx);
       // Keep `token` in your plugin's store, never the value; read it back only for as long as the callback runs.
       const value = await withSecret(
         secrets,
@@ -1729,14 +1852,14 @@ describe("a secret", () => {
   one-time sign-in attempt that `making` puts into `Secrets` (the model provider kinds).
 - Every `put` uses Pi's fixed file vault. There is no workspace, vault or backend selector, and another `VaultV1` kind
   does not become eligible by being installed.
-- Secrets stores authenticated ciphertext in its own Chord table; the file vault stores only the exact 32-byte key
-  version. A Chord backup therefore carries ciphertext and key references, not the key. Keep and restore the key file
+- Secrets stores authenticated ciphertext and the vault's expected key fingerprint; the file vault stores its one
+  32-byte key. A Chord backup carries ciphertext and the fingerprint, not the key. Keep and restore the key file
   separately.
-- A successful write promotes pending Things metadata only after its ciphertext exists. At startup Secrets fences old
-  writers, removes abandoned provisional ciphertext and sweeps encrypted rows with no committed `things.secrets`
+- A successful write promotes pending Things metadata only after its ciphertext exists. Before going live Secrets
+  removes abandoned reservations and provisional ciphertext and sweeps encrypted rows with no committed `things.secrets`
   record.
-- Model Providers keep only the token, revision and safe account metadata. Their persisted pending replacement
-  metadata lets startup reconcile a refresh or sign-in when `Secrets.replace` committed but its result was lost.
+- Model Providers keep only the token and safe account metadata. Sign-in selects a new secret; refresh replaces the
+  leased secret.
 - Workers and pages can't hold `Secrets`: Provider server code answers a worker with one request's authorization, never
   the stored credential, token, ciphertext or key.
 

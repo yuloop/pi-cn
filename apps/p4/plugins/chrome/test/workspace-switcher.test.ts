@@ -5,14 +5,15 @@
 // place, one reaching two or more a group under its title, its roots by their workspaces' names, a place added or
 // removed live moving the app between them (on the desktop's menu and the phone's places sheet), keyboard focus kept on
 // the entry that moved; a guest gets an inert root on her own path, also at home, where choosing it opens her own
-// workspace inside the app; a pick keeps the path with `?app=`, an off-path root opens at its address; of two roots of
-// one app on the path the nearer keeps the path, the outer opens at its own address (left out where inert); every entry
-// a link, a Ctrl or middle click on it the browser's; "Pi settings" at the bottom, beside an owner's "Use as home for
-// everyone", for a reader present at Pi (a pick opening Pi's Settings), none for a member present only below; the
-// trigger names the app drawing the page (by its root's name), else where the page is, "Apps" where it is denied; the
-// levels are the frame's hold: one hold of Pi for the page across navigations, none more on opening; an owner makes
-// home's app everyone's, a person who isn't one is offered nothing. Skipped without `P4_BROWSER_TESTS=1` and
-// `CHROMIUM_BIN`.
+// workspace inside the app; a pick keeps the path with `?app=` (the coding app, a built-in global app, opening at the
+// current place with its rail rooted at Pi, in a world that has it), an off-path root opens at its address; of two
+// roots of one app on the path the nearer keeps the path, the outer opens at its own address (left out where inert);
+// every entry a link, a Ctrl or middle click on it the browser's; "Pi settings" at the bottom, beside an owner's "Use
+// as home for everyone", for a reader present at Pi (a pick opening Pi's Settings), none for a member present only
+// below; the trigger names the app drawing the page (by its root's name), else where the page is, "Apps" where it is
+// denied; the levels are the frame's hold: one hold of Pi for the page across navigations, none more on opening; an
+// owner makes home's app everyone's, a person who isn't one is offered nothing. Skipped without `P4_BROWSER_TESTS=1`
+// and `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -22,12 +23,15 @@ import {
 	DESKTOP,
 	ids,
 	type OpenedPage,
+	openPage,
+	owner,
 	PHONE,
 	SHOTS,
 	type Viewport,
 } from "@earendil-works/p4/v1/testing";
 import { eventually } from "../../../test/until.ts";
 import { ThingsStore } from "../../things/contract.server.ts";
+import { NO_PARENT } from "../../things/tables.ts";
 import { recordFrames, sentHolds } from "../../things/test/page-world.ts";
 import { at, chromePage, clickElsewhere, openPages, ownerPage, pathTo, personOf } from "./chrome-page.ts";
 
@@ -384,6 +388,34 @@ describe("the app switcher", { skip: BROWSER_SKIP }, () => {
 		});
 	});
 
+	it("opens the coding app, a global app under Apps, at the current place, its rail rooted at Pi", async () => {
+		// The coding app kept (Super Admin and Home left out): the owner on Pi with the launcher.
+		const page = await openPage(
+			{ plugins: ["test/plugins/test-home"], leaveOut: ["admin", "home"], as: owner, viewport: DESKTOP },
+			context,
+		);
+		try {
+			const pi = await page.server.host.root(
+				async (ctx) =>
+					(await (await ctx.get(ThingsStore, {})).workspaces.children.page({ parent: NO_PARENT }, 1, ctx))
+						.items[0]!.workspace,
+				context,
+			);
+			await page.open(pathTo([pi], "?app=p4-test-home.launcher"));
+			await page.browser.wait(`document.querySelector("[data-launcher]") !== null`);
+			await page.browser.click("[data-switcher]");
+			const coding = `[data-switcher-popup] [data-switcher-group="group:apps"] [data-switcher-app="p4.coding.app"]`;
+			await page.browser.wait(`document.querySelector(${JSON.stringify(coding)}) !== null`);
+			await page.browser.click(coding);
+			await at(page, pathTo([pi], "?app=p4.coding.app"));
+			await page.browser.wait(`document.querySelector("[data-coding-rail='${pi}']") !== null`);
+			assert.deepEqual(page.browser.errors, []);
+			assert.deepEqual(page.server.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	});
+
 	for (const layout of LAYOUTS) {
 		// ERNDL-1507: "Pi", beside Home, read as a second home.
 		it(`lists Pi settings at the bottom, beside Use as home for everyone, opening Pi's Settings (${layout.name})`, async () => {
@@ -396,9 +428,8 @@ describe("the app switcher", { skip: BROWSER_SKIP }, () => {
 					await page.browser.click(layout.open);
 					const pi = `${layout.scope} [data-switcher-pi]`;
 					await page.browser.wait(`document.querySelector("${layout.scope} [data-switcher-set-home]") !== null`);
-					// A fresh Pi comes with its Coding (the coding plugin's starter), under Apps once reached.
 					await page.browser.wait(
-						`document.querySelector('${layout.scope} [data-switcher-app="p4.coding.app"]') !== null`,
+						`document.querySelector('${layout.scope} [data-switcher-app="p4-test-home.launcher"]') !== null`,
 					);
 					assert.equal(await page.browser.evaluate(orderIn(layout.scope)), "home group pi set-home");
 					await page.browser.settled(layout.scope);

@@ -103,6 +103,43 @@ export {
 // page's one React DOM, which a web facet also imports as the host package `react-dom`.
 export { createPortal } from "react-dom";
 export { AppTiles, TopBarSlot, WorkspaceSwitcher } from "../../../plugins/chrome/contract.web.ts";
+export {
+	CodingRailActions,
+	type CodingRailRow,
+	CodingRailRows,
+	type CodingRailSection,
+	CodingRailSections,
+	CodingSettings,
+	type CodingSettingsSection,
+	type RailAction,
+	type RailRow,
+	RailRowView,
+	RailView,
+	type SectionKind,
+	type SettingsLevel,
+	SettingsSectionView,
+	SettingsSheet,
+} from "../../../plugins/coding/contract.web.ts";
+// The models' types only: a replaced view gets its model as a prop; the models and their fixtures are the coding
+// plugin's (a coding rule or text edit reloads with it).
+export type {
+	LevelModel,
+	LevelThings,
+	MenuItem,
+	OpensInApp,
+	RailDialog,
+	RailModel,
+	RowLook,
+	RowMenu,
+} from "../../../plugins/coding/rail-model.ts";
+export type {
+	AboveRow,
+	FromAbove,
+	OtherHere,
+	OtherRow,
+	SettingsModel,
+	SettingsSectionModel,
+} from "../../../plugins/coding/settings-model.ts";
 export { useMachines } from "../../../plugins/environments/contract.web.ts";
 export { LinkBase, useLinkHref } from "../../../plugins/host-bridge/contract.web.ts";
 export {
@@ -131,6 +168,8 @@ export {
 	startPaneDrag,
 	useStoredGrid,
 } from "../../../plugins/layout/contract.web.ts";
+// The login import's card, for a first-use screen (the home app shows it).
+export { ImportLogins } from "../../../plugins/login-import/contract.web.ts";
 // The mentions plugin's page side (target §18): mention types' page registry and its registration, the composer's
 // completions' ranking and late searches, a sent input back as a composer value, and thing kinds opting in.
 export {
@@ -211,7 +250,11 @@ export {
 	moveOption,
 	type Names,
 	NewButton,
+	type OnePerPlaceState,
 	type OverriddenStart,
+	type OverrideState,
+	onePerPlaceStateOf,
+	overrideStateOf,
 	type PageContent,
 	type PagedHold,
 	type PageHoldEntry,
@@ -221,6 +264,7 @@ export {
 	PageView,
 	type PathRows,
 	PersonDetails,
+	PersonName,
 	type PersonViewProps,
 	PrivateChoice,
 	pageHold,
@@ -253,13 +297,16 @@ export {
 	useAgentsPicker,
 	useArchived,
 	useDescendants,
+	useDialog,
 	useDrawingApp,
 	useErrorText,
 	useGroup,
 	useHostedRoute,
 	useHostedView,
 	useInviteLinks,
+	useKindIcon,
 	useLocate,
+	useLongPress,
 	useMakeIn,
 	useManagedThings,
 	useMe,

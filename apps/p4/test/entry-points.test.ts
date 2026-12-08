@@ -11,9 +11,10 @@
 // coding app's `CodingSessionParts` with `SessionParts` (what any plugin adds to a session view), `sidePart`,
 // `useSessionSide` and `SessionSideProvider` in `/v1/web`; ERNDL-1503's making "+ New" (`NewButton`, `Recommended`,
 // `useDrawingApp`), the make forms' `PrivateChoice`, and the sessions plugin's `FirstLogin` and `useNearestDefaults`
-// to `/v1/web`, and the project kind's view token `ProjectView` to `/v1`. `api.test.ts` pins the module graphs (`/v1`
-// holds no Node module, a worker never reaches `/v1/server`); the bases' file lists (`bases.test.ts`, with the base
-// change detection) pin each base's files.
+// to `/v1/web`, and the project kind's view token `ProjectView` to `/v1`; its coding app's registries, view tokens
+// and models' types, `PersonName`, the override rule set and the page helpers `useKindIcon`, `useDialog` and
+// `useLongPress` to `/v1/web`. `api.test.ts` pins the module graphs (`/v1` holds no Node module, a worker never reaches
+// `/v1/server`); the bases' file lists (`bases.test.ts`, with the base change detection) pin each base's files.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -69,8 +70,10 @@ describe("the entry points", () => {
 			"ArchivedRow",
 			"ArchivedRowOrder",
 			"AssistantEntry",
+			"AttemptId",
 			"BACKGROUND_CONTEXT",
 			"BUILT_IN_MODEL_PROVIDERS",
+			"BUILT_IN_PROVIDERS",
 			"BackupKind",
 			"BaseComparison",
 			"Caller",
@@ -173,6 +176,7 @@ describe("the entry points", () => {
 			"ProblemRow",
 			"ProjectView",
 			"ProviderRows",
+			"ProviderTypeId",
 			"QUERY_MAX",
 			"ReadAt",
 			"ResetEntry",
@@ -253,6 +257,7 @@ describe("the entry points", () => {
 			"epochPlus",
 			"evolveInterface",
 			"failingPlugins",
+			"flowOf",
 			"idOf",
 			"inputAuthor",
 			"inputDraft",
@@ -264,6 +269,7 @@ describe("the entry points", () => {
 			"partyKey",
 			"plugin",
 			"pluginState",
+			"providerTypeOf",
 			"reaches",
 			"reportError",
 			"saidParts",
@@ -285,6 +291,7 @@ describe("the entry points", () => {
 		assert.deepEqual(missing(server, http), []);
 		assert.deepEqual(own(server, http), [
 			"Connection",
+			"CredentialSignIns",
 			"FileError",
 			"FileSyncStateStore",
 			"FileSystemSyncRemote",
@@ -314,7 +321,6 @@ describe("the entry points", () => {
 			"SignInProviders",
 			"SignIns",
 			"SignedOutPageScripts",
-			"ThingSecrets",
 			"Things",
 			"WorkerRunnerWraps",
 			"WorkerRunners",
@@ -330,6 +336,7 @@ describe("the entry points", () => {
 			"createModels",
 			"crossed",
 			"crossedReport",
+			"findEnvKeys",
 			"givesTo",
 			"hashToken",
 			"isJsonValue",
@@ -457,12 +464,18 @@ describe("the entry points", () => {
 		// Chord's names target §2 promises by name: a reference's events while a component is mounted.
 		assert.equal(typeof web.useEvents, "function");
 		const names = own(web, react);
+		// The icons: components named `<Name>Icon` (a hook such as `useKindIcon` is not one).
+		const isIcon = (name: string) => name.endsWith("Icon") && !name.startsWith("use");
 		assert.deepEqual(
-			names.filter((name) => !name.endsWith("Icon")),
+			names.filter((name) => !isIcon(name)),
 			[
 				"AddThing",
 				"AppTiles",
 				"Apps",
+				"CodingRailActions",
+				"CodingRailRows",
+				"CodingRailSections",
+				"CodingSettings",
 				"Components",
 				"Composer",
 				"ComposerParts",
@@ -473,6 +486,7 @@ describe("the entry points", () => {
 				"HELD_LINGER_CAP",
 				"HELD_LINGER_MS",
 				"HostedView",
+				"ImportLogins",
 				"InHostedView",
 				"Invite",
 				"KindMake",
@@ -492,7 +506,10 @@ describe("the entry points", () => {
 				"PageView",
 				"PaneLayout",
 				"PersonDetails",
+				"PersonName",
 				"PrivateChoice",
+				"RailRowView",
+				"RailView",
 				"Recommended",
 				"SenderLine",
 				"SessionComposer",
@@ -501,6 +518,8 @@ describe("the entry points", () => {
 				"SessionSideProvider",
 				"Settings",
 				"SettingsButton",
+				"SettingsSectionView",
+				"SettingsSheet",
 				"Share",
 				"SheetFrame",
 				"ThingPart",
@@ -535,7 +554,9 @@ describe("the entry points", () => {
 				"messageOf",
 				"moveOption",
 				"navigate",
+				"onePerPlaceStateOf",
 				"openPane",
+				"overrideStateOf",
 				"pageHold",
 				"pageSignIn",
 				"paneTree",
@@ -565,6 +586,7 @@ describe("the entry points", () => {
 				"useArchived",
 				"useComponent",
 				"useDescendants",
+				"useDialog",
 				"useDrawingApp",
 				"useErrorText",
 				"useGroup",
@@ -574,8 +596,10 @@ describe("the entry points", () => {
 				"useHostedRoute",
 				"useHostedView",
 				"useInviteLinks",
+				"useKindIcon",
 				"useLinkHref",
 				"useLocate",
+				"useLongPress",
 				"useMachines",
 				"useMakeIn",
 				"useManagedThings",
@@ -642,7 +666,7 @@ describe("the entry points", () => {
 			assert.ok(names.includes(icon), icon);
 		// ERNDL-1274's: Super Admin's icon.
 		assert.ok(names.includes("AccountTreeIcon"));
-		assert.equal(names.filter((name) => name.endsWith("Icon")).length, 68);
+		assert.equal(names.filter(isIcon).length, 68);
 	});
 
 	it("`/v1/testing`: plugin tier, test server, worker scripts, harness, browser driver, people, ids", () => {

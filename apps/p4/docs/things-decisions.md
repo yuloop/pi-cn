@@ -2125,13 +2125,12 @@ builds it.
      nearest-vault choice, per-workspace or per-person vault, override, reservation against vault removal, or
      "vault in use" refusal.
      - `VaultV1` marks the built-in key-custodian role; it is not a public extension mechanism. Secrets resolves the
-       fixed file vault and its custodian directly. There is no backend registry, and another implementing kind is not
+       fixed file vault and its active file custodian directly. There is no backend registry, and another implementing kind is not
        eligible for writes.
-     - The file vault keeps versioned encryption keys only. Secrets owns authenticated ciphertext, key references,
-       nonces, tags and revisions in its private Chord store; Things owns only the ordinary Thing, fixed vault,
-       token hash and encrypted-value reference.
-     - `put` persists writer-fenced pending Things metadata, writes provisional ciphertext, then promotes the exact
-       reservation while its ordinary Thing remains eligible. Startup fences stale writers, settles pending writes and
+     - The file vault keeps one immutable encryption key. Secrets owns vault identity, key fingerprints and
+       authenticated ciphertext in its private Chord store; Things owns only the ordinary Thing and token.
+     - `put` persists pending Things metadata, writes provisional ciphertext, then promotes the exact
+       reservation while its ordinary Thing remains eligible. Before going live, Secrets settles pending writes and
        removes encrypted rows with no committed Things record.
      - Future custody is a single active-vault migration problem, not workspace routing. Key transfer, re-encryption,
        recovery and retirement are deferred to [ERNDL-1521 Pluggable secret vaults: one active vault, key transfer and
@@ -2674,11 +2673,18 @@ builds it.
        `workspaces`) went with linking (Mario, 2026-12-06); `fixed` and `leaf` stay; `madeIn` goes (a kind
        can't know every place it fits); no `needs` (a kind looks for what it needs and fails gracefully without it).
      - **Recipes stay:** an app's workspace kind is a make form in the app's terms plus `making`. No Coding workspace
-       kind (Mario, 2026-12-07, replacing "Coding stays"; ERNDL-1503 step 4b, planned: until it lands Coding stays the
-       coding app's root kind): coding tools are seeded in Pi (`seed`, `override`), so bash is opt-out by place (a quiet
-       place, or Override here with bash off); the coding app is a global app and Pi opens with it (its starter
-       pass). A kind owns its view (the project
-       screen is the project kind's view, `ProjectView`); apps read things, not kinds.
+       kind (Mario, 2026-12-07, replacing "Coding stays" and the Coding of 195, 211 and 216): coding tools are seeded in
+       Pi (`seed`, `override`), so bash is opt-out by place (a quiet place, or Override here with bash off); the coding
+       app is a global app and Pi opens with it: the coding plugin's starter pass sets Pi's Opens with once, while it
+       is `null`, and records it, so an owner's later choice is kept. A place opening with another app leaves the
+       coding app from its rail; one opening with a view is drawn by that view in the app's main area. A kind owns
+       its view (the project screen is the project kind's view, `ProjectView`); apps read things, not kinds.
+     - **The coding app's rail and settings** (Mario, 2026-12-07): its own registries (`CodingRailSections` with a
+       frame-rendered `Hold`, `CodingRailRows`, `CodingRailActions`, `CodingSettings`), a things view in the rail and a
+       hideable tree (per person on this device until preferences exist), one settings sheet per level (the registry's
+       standard and custom sections, Other things here, From above, People, You) as a piece of the app's address, every
+       rule in a headless model with replaceable views, so the look can change without touching the rules (target
+       §20).
      - **`makes` is names only:** the server's list of the kinds the caller may make here; Override here's prefill is
        the kind's make form's (`MakeProps.overrides`: the one in effect from above; a quiet place's Make one here starts
        from the kind's defaults, never from a hidden one), never a field of `makes`.

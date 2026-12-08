@@ -35,7 +35,7 @@ import {
 	type Tx,
 	type WorkspaceId,
 } from "@earendil-works/p4/v1";
-import { checkValue, ServerRuntime } from "@earendil-works/p4/v1/server";
+import { checkValue, Secrets as SecretsService, ServerRuntime } from "@earendil-works/p4/v1/server";
 import { ArchiveWrites } from "./archive.ts";
 import { archivedRows } from "./archived-lists.ts";
 import { openCaches } from "./caches.ts";
@@ -65,7 +65,6 @@ import {
 	ThingInterfaces,
 	ThingKinds,
 	ThingMarks,
-	ThingSecrets,
 	ThingsStore,
 	WorkspaceKinds,
 	type WorldFacts,
@@ -120,7 +119,6 @@ import {
 	type Retiring,
 	Roles,
 	Secrets,
-	SecretWriter,
 	Switches,
 	type Tables,
 	ThingColumns,
@@ -168,7 +166,6 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 			places: self.table(Places),
 			secrets: self.table(Secrets),
 			pendingSecrets: self.table(PendingSecrets),
-			secretWriter: self.table(SecretWriter),
 			roles: self.table(Roles),
 			switches: self.table(Switches),
 			marks: self.table(Marks),
@@ -423,8 +420,8 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 			retireThingSecrets: async (thing, ctx) => {
 				const found = await q.secrets.ofThing.page({ thing }, 1, ctx);
 				if (found.items.length === 0) return;
-				const records = await ctx.get(ThingSecrets, {});
-				await records.retire({ thing }, ctx);
+				const secrets = await ctx.get(SecretsService, {});
+				await secrets.retire({ thing }, ctx);
 			},
 			incarnation,
 		});
@@ -796,15 +793,13 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 					structure: (asks) => marks.refusal(asks.reads, { person, ...args }, declared),
 				});
 			},
-			beginSecretWrites: ({ writer }, ctx) => self.tx((tx) => secretRecords.beginWrites(tx, writer), ctx),
 			checkSecretOwner: ({ thing }, ctx) => self.tx((tx) => secretRecords.checkOwner(tx, thing), ctx),
 			reserveSecret: (args, ctx) => self.tx((tx) => secretRecords.reserve(tx, args), ctx).catch(refusedSecretWrite),
 			commitSecret: (args, ctx) => self.tx((tx) => secretRecords.commit(tx, args), ctx).catch(refusedSecretWrite),
-			claimPendingSecret: ({ writer }, ctx) => self.tx((tx) => secretRecords.claimPending(tx, writer), ctx),
-			settlePendingSecret: (args, ctx) => self.tx((tx) => secretRecords.settlePending(tx, args), ctx),
+			pendingSecret: (_args, ctx) => self.tx((tx) => secretRecords.pending(tx), ctx),
 			cancelPendingSecret: (args, ctx) => self.tx((tx) => secretRecords.cancelPending(tx, args), ctx),
 			secretIsBound: (args, ctx) => self.tx((tx) => secretRecords.isBound(tx, args), ctx),
-			removeSecret: ({ tokenHash, thing }, ctx) => self.tx((tx) => secretRecords.remove(tx, tokenHash, thing), ctx),
+			removeSecret: ({ token, thing }, ctx) => self.tx((tx) => secretRecords.remove(tx, token, thing), ctx),
 		};
 	});
 }
@@ -1022,14 +1017,14 @@ function namedQueries(self: StoreSelf<P4Principal>, t: Tables) {
 		),
 		secrets: self.queries(
 			t.secrets,
-			{ map: ({ tokenHash, thing, vault, reference }) => ({ tokenHash, thing, vault, reference }) },
+			{ map: (row) => row },
 			{
-				one: ({ tokenHash, thing }: { tokenHash: string; thing: ThingId }) =>
-					query(Secrets).where((row) => and(eq(row.tokenHash, tokenHash), eq(row.thing, thing))),
+				one: ({ token, thing }: { token: string; thing: ThingId }) =>
+					query(Secrets).where((row) => and(eq(row.token, token), eq(row.thing, thing))),
 				ofThing: ({ thing }: { thing: ThingId }) =>
 					query(Secrets)
 						.where((row) => eq(row.thing, thing))
-						.orderBy((row) => row.tokenHash, "asc"),
+						.orderBy((row) => row.token, "asc"),
 			},
 		),
 		roles: self.queries(

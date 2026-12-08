@@ -196,36 +196,20 @@ export const Places = thingsPlugin.table("places", {
 });
 
 /**
- * Each secret associated with an ordinary Thing, including Pi's fixed vault and encrypted-value reference. Things
- * holds neither encrypted values nor keys.
+ * Each secret associated with the ordinary Thing controlling its lifecycle, keyed by its token.
  */
 export const Secrets = thingsPlugin.table("secrets", {
 	version: 1,
-	columns: { tokenHash: str(), thing: ThingId, vault: ThingId, reference: str() },
-	key: ["tokenHash"],
-	indexes: { by_thing: ["thing", "tokenHash"], by_vault: ["vault", "tokenHash"] },
+	columns: { token: str(), thing: ThingId },
+	key: ["token"],
+	indexes: { by_thing: ["thing", "token"] },
 });
 
-/** One secret write not yet committed to `p4.things.secrets`, fenced by the current Secrets object. */
+/** One secret write not yet committed to `p4.things.secrets`. */
 export const PendingSecrets = thingsPlugin.table("pending-secrets", {
 	version: 1,
-	columns: {
-		writer: str(),
-		tokenHash: str(),
-		thing: ThingId,
-		vault: ThingId,
-		reference: str(),
-		revision: str(),
-	},
-	key: ["tokenHash"],
-	indexes: { by_writer: ["writer", "tokenHash"] },
-});
-
-/** The Secrets object currently allowed to reserve and commit secret writes. */
-export const SecretWriter = thingsPlugin.table("secret-writer", {
-	version: 1,
-	columns: { row: str(), writer: str() },
-	key: ["row"],
+	columns: { token: str(), thing: ThingId },
+	key: ["token"],
 });
 
 /**
@@ -398,7 +382,6 @@ export type Tables = PeopleTables & {
 	readonly places: TableOf<typeof Places>;
 	readonly secrets: TableOf<typeof Secrets>;
 	readonly pendingSecrets: TableOf<typeof PendingSecrets>;
-	readonly secretWriter: TableOf<typeof SecretWriter>;
 	readonly roles: TableOf<typeof Roles>;
 	readonly switches: TableOf<typeof Switches>;
 	readonly marks: TableOf<typeof Marks>;
