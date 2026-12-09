@@ -76,8 +76,8 @@ export {
 // (`createModels` over its own credential, `ModelsError` naming a failure by its code) and the providers its built-in
 // kinds sign in with, each loaded at its first use (`loadProvider`: the server holds only the providers in use).
 export { createModels, ModelsError } from "@earendil-works/pi-ai";
-// pi-ai's names of the variables holding a provider's API key (`findEnvKeys`), for the login import's server facet
-// reading a machine's environment.
+// pi-ai's names of the server's variables holding a provider's API key (`findEnvKeys`), for the login import's
+// server facet.
 export { findEnvKeys } from "@earendil-works/pi-ai/compat";
 // Durable's environments, for server code that works with a machine's files (a machine's host, the backup's folder
 // target and its data directory).
@@ -127,6 +127,8 @@ export {
 	reachMachine,
 	reconnectMachine,
 } from "../../../plugins/environments/contract.server.ts";
+// The declarations of personal preferences (target §16).
+export { Preferences } from "../../../plugins/preferences/contract.server.ts";
 // The providers plugin's model definitions by kind: where a model provider kind defines its models (target §7).
 export {
 	CredentialSignIns,
