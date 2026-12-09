@@ -244,8 +244,8 @@ const sheet = useSheet();
 - Code holding the full path links to `targetPath(path, target, face?, piece?)` or `homePath(piece, app?)`: one push,
   no lookup; its `href` from `useLinkHref()` (see "Back and history").
 - **Ids in the address** ([target-api.md](target-api.md) §2, "Names"): view and app ids are full names
-  (`p4.transcript.session`), as they are, in a query value (`?view=`, `?app=`) and inside a path segment (a piece, a
-  tab key: `~v.p4.transcript.session`): no name holds `/` or `~`. A segment read back is checked against its brand's
+  (`pi.transcript.session`), as they are, in a query value (`?view=`, `?app=`) and inside a path segment (a piece, a
+  tab key: `~v.pi.transcript.session`): no name holds `/` or `~`. A segment read back is checked against its brand's
   schema (`checkValue(ViewId, segment)`) before it is taken as one.
 - **A view never writes the address.** Its host hands it its piece (after `-`) as `route: ViewRoute<R>`, parsed by
   the `RouteShape<R>` it registers; `go` pushes, `replace` replaces. A view hosting others passes `route.inner` on.
@@ -296,7 +296,7 @@ navigate(`/w/${session}`); // wrong: "Not available"
 useViewHost().openTarget({ kind: "workspace", workspace: session }); // right
 ```
 
-**An id packed into a piece:** a view id or a plugin's name holds `.` (`p4.notes.notes`, `acme.polls.results`), so a
+**An id packed into a piece:** a view id or a plugin's name holds `.` (`pi.notes.notes`, `acme.polls.results`), so a
 `.` never separates ids. An id goes in its own segment as it is, read back against its brand's schema; when it must
 share a segment, the separator is `~`, which no name or id holds (as Super Admin's tab keys).
 
@@ -378,6 +378,7 @@ const mine = useLive(useHeld(MySignIns, {}, LIST)); // right
 | A list sorted once per change, the mark taken once per list | `plugins/coding/rail-model.ts` (`levelModel`, cached by its held level), `plugins/coding/session-rows.tsx` (`SessionMarks`) |
 | A headless model and dumb views: the rules a pure function of plain inputs, a gathering hook, the look as component tokens over the model, named states as fixtures | `plugins/coding/rail-model.ts`, `rail-data.tsx`, `rail-view.tsx`; `plugins/coding/fixtures/`; apps.md "Built so the look can change" |
 | A mark written once the marks are held | `plugins/transcript/session-view.tsx:66-92` |
+| A sheet stacked over a form's sheet, rendered while its own `useSheet` has it open; a token drawing its own sheet and a token a form places (the folder and file pickers, Browse) | `plugins/files/picker.tsx`, `plugins/coding/project-make.tsx` |
 | Elanor's `Dropdown` and `SearchableDropdown` as they are, a check on the chosen item (`ItemIndicator`); the lists popovers at every width; a form's group against a toolbar's parts; skeletons while loading (for a ghost trigger's text, over a field trigger); the focus handed back after a list | `plugins/providers/model-picker.tsx` (`Group`, the loading triggers, `ModelTrigger`, `LevelTrigger`, `PickModel`, `ModelRow`, `PickLevel`), `plugins/providers/contract.web.ts` (`modelOffer`), `plugins/providers/return-focus.ts` |
 | A state that keeps messages from an answer, said above the composer's field: Elanor's `Notice`, a warning without a × (no model to answer) | `plugins/providers/contract.web.ts` (`useModelNotice`), `plugins/transcript/session-composer.tsx`, `plugins/transcript/composer.tsx` (`state`) |
 | Browser tests: real visibility (a hit test); a sheet's exact moves | `plugins/chrome/test/breadcrumb.test.ts:74-101`, `plugins/chrome/test/history-moves.test.ts:81-118` |

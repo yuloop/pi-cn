@@ -4,7 +4,8 @@
 // `useRoute`, `targetPath`, `navigate`, `redirect`, a view's piece `ViewRoute`, `RouteShape`, `OnPiece`), the link base
 // (`link.ts`: `LinkBase`, `useLinkHref`), and the icons p4 offers. The built-in plugins' web contracts (target-api.md
 // §2, §18): the things layer's (`thingPage`, `pluginTitle`, its hooks and props), the environments plugin's machine
-// picker (`useMachines`) and the sessions plugin's status mark (`markOf`, `SessionMark`); later items add theirs.
+// picker (`useMachines`), the sessions plugin's status mark (`markOf`, `SessionMark`) and the files plugin's `FileLink`,
+// its folder and file pickers and Browse (`FolderPicker`, `FilePicker`, `FolderBrowse`); later items add theirs.
 // Browser only.
 
 /// <reference path="./css.d.ts" />
@@ -142,6 +143,15 @@ export type {
 	SettingsSectionModel,
 } from "../../../plugins/coding/settings-model.ts";
 export { useMachines } from "../../../plugins/environments/contract.web.ts";
+// The files plugin's link to a path, opening in the Files pane (tool cards), and its pickers and Browse (ERNDL-1438).
+export {
+	type BrowseProps,
+	FileLink,
+	FilePicker,
+	FolderBrowse,
+	FolderPicker,
+	type PickerProps,
+} from "../../../plugins/files/contract.web.ts";
 export {
 	activatePane,
 	closePanes,
@@ -425,10 +435,10 @@ export { useNarrowViewport } from "./viewport.ts";
  * The page's root: the one component the base renders inside the page's host (the chrome plugin's: the top bar, the
  * navigator and the route's view). The first by plugin name is used; a second is reported.
  */
-export const PageRoot = defineRegistry<ComponentType, ComponentType | undefined>("p4.page-root", { version: 1 });
+export const PageRoot = defineRegistry<ComponentType, ComponentType | undefined>("pi.page-root", { version: 1 });
 
 /** The page's connection to its server, as the base follows it: connecting, connected, or waiting to retry. */
-export const PageConnection = defineRegistry<ConnectionState, ConnectionState>("p4.page-connection", { version: 1 });
+export const PageConnection = defineRegistry<ConnectionState, ConnectionState>("pi.page-connection", { version: 1 });
 
 /** A component a plugin offers others to place, named once, with the props it takes (`defineComponent`). */
 export type ComponentToken<Props> = { readonly name: string; readonly "~props"?: (props: Props) => Props };
@@ -494,7 +504,7 @@ export function componentOf<Props>(
  * with `replaces` by plugin name wins, else the first plain one; a second of either kind is reported.
  */
 export const Components = defineRegistry<readonly ComponentEntry[], ReadonlyMap<string, TableItem<ComponentEntry>>>(
-	"p4.components",
+	"pi.components",
 	{ version: 1 },
 );
 
