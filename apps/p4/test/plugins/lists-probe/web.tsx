@@ -34,6 +34,7 @@ import {
 	useAgentsPicker,
 	useArchived,
 	useLocate,
+	useMakeState,
 	useManagedThings,
 	usePeople,
 	usePicker,
@@ -66,15 +67,18 @@ export default defineFacet((_host, self) => {
 	});
 });
 
-/** Poster's make step: one button that hands over its input. */
-function PosterMake({ name, submit, onReady }: MakeProps<{ title: string }>) {
+/** Poster's make step: missing its title until its button gives one, then ready with it. */
+function PosterMake({ onState }: MakeProps<{ title: string }>) {
+	const [title, setTitle] = useState<string | undefined>(undefined);
+	useMakeState(
+		onState,
+		() => (title === undefined ? { kind: "missing", line: "No title" } : { kind: "ready", input: { title } }),
+		[title],
+	);
 	return (
-		<>
-			{name}
-			<button type="button" data-poster-make onClick={() => onReady({ title: "made" })}>
-				{submit}
-			</button>
-		</>
+		<button type="button" data-poster-make onClick={() => setTitle("made")}>
+			Title
+		</button>
 	);
 }
 
@@ -244,9 +248,9 @@ function Make({ kind, w }: { readonly kind: KindName; readonly w: WorkspaceId })
 			<KindMake
 				blocked={false}
 				kind={kind}
-				name={<span data-make-name="" />}
-				onReady={setInput}
-				submit="Make"
+				onState={(state) => {
+					if (state.kind === "ready") setInput(state.input);
+				}}
 				suggestName={() => {}}
 				workspace={w}
 			/>

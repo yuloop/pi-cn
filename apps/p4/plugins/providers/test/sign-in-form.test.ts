@@ -19,21 +19,22 @@ describe("signing in to make a model provider", { skip: BROWSER_SKIP }, () => {
 			const w = await pageWorld({ ...look });
 			try {
 				await w.probe("add");
-				await w.shows("[data-things-add-thing]");
+				// Its list shown first: the centred dialog grows as it comes, moving the field.
+				await w.shows("[data-things-make-choices]");
 				await w.page.browser.type("[data-things-add-query]", "anthropic");
 				await w.shows(`[data-things-make="${KIND}"]`);
 				await w.page.browser.click(`[data-things-make="${KIND}"]`);
-				// OAuth first: its question, then the provider's address in a new tab.
+				// OAuth first: its question, then the provider's address in a new tab (the step's press opens it, the page
+				// stays: `window.open` recorded here instead of a tab).
 				await w.shows(`[data-providers-sign-in="${KIND}"] [data-providers-option="copy_code"]`);
 				await w.page.browser.click(`[data-providers-option="copy_code"]`);
 				await w.shows("[data-providers-open]");
 				const at = await w.page.browser.evaluate("location.href");
-				assert.deepEqual(
-					await w.page.browser.evaluate(
-						`(() => { const a = document.querySelector("[data-providers-open]"); return [a.target, a.rel]; })()`,
-					),
-					["_blank", "noopener"],
+				await w.page.browser.evaluate(
+					`window.opened = []; window.open = (...args) => { window.opened.push(args.slice(1)); return null; }`,
 				);
+				await w.page.browser.click("[data-providers-open]");
+				assert.deepEqual(await w.page.browser.evaluate("window.opened"), [["_blank", "noopener"]]);
 				// The API key instead: the attempt replaced, the key masked until shown.
 				await w.page.browser.click(`[data-providers-method-item="api_key"]`);
 				await w.shows(`[data-providers-prompt="secret"]`);
@@ -46,19 +47,19 @@ describe("signing in to make a model provider", { skip: BROWSER_SKIP }, () => {
 				await w.page.browser.type(`[data-providers-prompt]`, "sk-browser");
 				await w.page.browser.click("[data-providers-submit]");
 				// One form, one Make: the sheet's name above the sign-in, Make once the attempt is done.
-				await w.shows("[data-things-make-name]");
-				await w.shows("[data-providers-make]:not([disabled])");
-				await w.page.browser.click("[data-providers-make]");
+				await w.shows("[data-things-make-name-open]");
+				await w.shows("[data-things-make-go]:not([disabled])");
+				await w.page.browser.click("[data-things-make-go]");
 				await w.page.browser.wait(`document.querySelector("[data-added]").textContent !== ""`);
 				assert.equal(await w.page.browser.evaluate("location.href"), at, "the page never navigated");
 				const made = await w.page.browser.text("[data-added]");
 				await w.probe("settings-thing", { t: made });
-				await w.shows(`[data-providers-settings] [data-providers-status="signedIn"]`);
+				// Its status in the face's head (the kind's Status part), its models counted in its Settings part.
+				await w.shows(`[data-providers-status="signedIn"]`);
+				await w.shows("[data-providers-settings] [data-providers-models-open]");
 				assert.ok(
-					((await w.page.browser.evaluate(
-						`document.querySelectorAll("[data-providers-model]").length`,
-					)) as number) > 0,
-					"its models listed",
+					Number(await w.page.browser.text("[data-providers-models-open] [class*='value']")) > 0,
+					"its models counted",
 				);
 				await w.shows("[data-providers-sign-in-again]");
 				assert.deepEqual(w.page.browser.errors, []);
@@ -72,7 +73,7 @@ describe("signing in to make a model provider", { skip: BROWSER_SKIP }, () => {
 		const w = await pageWorld({ ...LOOKS[0]! });
 		try {
 			await w.probe("add");
-			await w.shows("[data-things-add-thing]");
+			await w.shows("[data-things-make-choices]");
 			await w.page.browser.type("[data-things-add-query]", "copilot");
 			await w.shows(`[data-things-make="pi.providers.github-copilot"]`);
 			await w.page.browser.click(`[data-things-make="pi.providers.github-copilot"]`);

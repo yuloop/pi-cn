@@ -6,7 +6,6 @@
 
 - `pi.getAllTools()` reports each tool's `outputSchema`
 - Codemode scripts can call `api(...)`: a namespace's signatures (an index of its tools when large), tools by name in any spelling (`github`, `mcp__github__get_me`, `github.get_me`), or a search (`{ query, namespace? }`), as compact TypeScript
-- `models.json` `compat.supportsTemperature` accepts `"effort-none"`, which sends `temperature` only when the request's reasoning effort is `none` on `openai-completions`, `openai-responses`, and `azure-openai-responses`, and means `false` on other APIs. See [models-configuration.md](docs/models-configuration.md)
 - `/model` and `/scoped-models` show a model's `label` and match it in search, and rank search matches by the model's `rank` among similar matches; `--list-models` sorts by rank within a provider, and a fuzzy `--model` pattern picks the lowest rank first. Extension providers can set both fields. See [custom-provider.md](docs/custom-provider.md#supply-and-refresh-models) ([#12926](https://github.com/earendil-works/pi/pull/12926))
 
 ### Changed
@@ -21,6 +20,7 @@
 - Fixed codemode's `searchTools(query, { namespace })` ranking by the namespace's own description and instructions, which every tool in it shares, so a word of the namespace matched all its tools
 - Fixed every request failing when an MCP tool with `direct` exposure has a parameter name providers reject (`$vectorSearch`); such a tool is reached from codemode instead, and `/mcp` problems say so
 - Fixed the llama.cpp model list staying empty when the server is configured only through `LLAMA_BASE_URL` (and `LLAMA_API_KEY`): the catalog refresh at startup and after `/login` read only a stored `/login` credential, so models appeared only after `/llama` and were gone again after a restart ([#12096](https://github.com/earendil-works/pi/issues/12096))
+- Fixed the exported `ProviderModelConfig` types missing `samplingParamsByThinkingLevel` and a classifier model's `compat`, which `pi.registerProvider()` already applied; extensions and the provider runtime now share one definition
 
 ## [1.8.0] - 2026-12-03
 

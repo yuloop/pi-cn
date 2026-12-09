@@ -145,7 +145,7 @@ describe("the login import card", { skip: BROWSER_SKIP }, () => {
 					kinds.includes(kindName("anthropic")) && kinds.includes(kindName("openai")),
 					"a login of each in Pi",
 				);
-				await browser.wait(`!${present("[data-home-first-login]")}`);
+				await browser.wait(`!${present("[data-sessions-first-login]")}`);
 				// Looking again shows what is found again, the same way: every row offered, ticked as the first time.
 				await browser.click("[data-login-import-look]");
 				await browser.wait(present('[data-login-import-row="anthropic"]'));
@@ -173,7 +173,7 @@ describe("the login import card", { skip: BROWSER_SKIP }, () => {
 			try {
 				const { browser } = page;
 				await page.open("/");
-				await browser.wait(present("[data-home-first-login]"));
+				await browser.wait(present("[data-sessions-first-login]"));
 				assert.equal(await browser.evaluate(present("[data-login-import]")), false, "no card for a member");
 				assert.deepEqual(browser.errors, []);
 			} finally {

@@ -3,7 +3,7 @@
 // defaults in effect there with the given fields replacing them; `read` and `edit` act on one by id, opened for the
 // call (`getThingWith`), Edit an agent's only at Admin; `edit` changes only the fields given, in the store's commit
 // (`setFields`), so a script's edits at once all hold. Nothing is held for them. The session kind's own tools
-// (`pi__sessions__session`: make, read, edit) are `session-tools.ts`'s.
+// (`pi__sessions__session`: make, read, edit; where the agents work is `edit`'s `location`) are `session-tools.ts`'s.
 
 import { agentTool, type FacetSelf, obj, opt, str, Workspace, WorkspaceId, withTicks } from "@earendil-works/p4/v1";
 import {

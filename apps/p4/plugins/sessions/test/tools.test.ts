@@ -3,7 +3,8 @@
 // session's own agents (making them needs Admin there), made by agents Admin of a place, starting from those in effect
 // there with the given fields replacing them (a field left out keeps the value inherited there, not the first one);
 // read and edit by id, an edit refused below Admin with its fix; two edits of one script at once both hold (each
-// changes only its fields, in the store's commit). The session kind's own tools: `session-tools.test.ts`.
+// changes only its fields, in the store's commit). The session kind's own tools (where the agents work among them):
+// `session-tools.test.ts`.
 
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";

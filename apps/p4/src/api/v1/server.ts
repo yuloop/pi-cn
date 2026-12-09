@@ -8,7 +8,8 @@
 // `abortWhenLost`, the owner check `OwnerAccess` and `admitOwner`), the environments plugin's machine rule
 // (`machineTick`, `machineAvailable`, `machineDenial`, `checkMachine`), its machine kinds' connectors (`MachineHosts`)
 // and the keeper of their connections (`MachineConnections`, `reachMachine`, `machineGone`, `reconnectMachine`,
-// `machineStatus`), and the sessions plugin's `SessionStart`; later items add theirs.
+// `machineStatus`) with a machine's home folder (`machineHome`), and the sessions plugin's `SessionStart`; later items
+// add theirs.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
@@ -35,7 +36,7 @@ import type {
 	ProblemRow,
 } from "../../../plugins/control/contract.ts";
 import type { P4Principal } from "../../app.ts";
-import type { SessionId, SignInId } from "./ids.ts";
+import type { FolderPath, SessionId, SignInId } from "./ids.ts";
 import type { Session } from "./index.ts";
 // `/v1` evaluates first: the plugin files this module re-exports import it and call its `plugin()` at their top level,
 // so a module whose first import is this one finds `/v1` loaded.
@@ -122,6 +123,7 @@ export {
 	machineAvailable,
 	machineDenial,
 	machineGone,
+	machineHome,
 	machineStatus,
 	machineTick,
 	reachMachine,
@@ -129,8 +131,13 @@ export {
 } from "../../../plugins/environments/contract.server.ts";
 // The declarations of personal preferences (target §16).
 export { Preferences } from "../../../plugins/preferences/contract.server.ts";
-// The providers plugin's model definitions by kind: where a model provider kind defines its models (target §7).
+// The providers plugin's model definitions by kind: where a model provider kind defines its models (target §7); the
+// sign-in flows, which a plugin adds a flow of its own to (`CredentialFlows`).
 export {
+	type CredentialFlow,
+	CredentialFlows,
+	type CredentialInteraction,
+	type CredentialMethod,
 	CredentialSignIns,
 	type ModelDefinitionSource,
 	ModelDefinitions,
@@ -200,10 +207,10 @@ export type ServerRuntime = {
 	/** The Pi's data directory (a real path, private). */
 	readonly dataDir: string;
 	/**
-	 * Where sessions work when they name no folder, outside the data directory: each Pi in `<workRoot>/<Pi's id>`, a
-	 * folder per session there, so Pis on one machine never share one.
+	 * This device's home folder (the server option `home`, `os.homedir()` unless given), a real path: the folder `~`
+	 * names on This device, where a new session works unless it names another.
 	 */
-	readonly workRoot: string;
+	readonly home: FolderPath;
 	/**
 	 * The machine the server runs on: its OS user's name and its host name (what the owner and this device are first
 	 * named).
@@ -258,6 +265,11 @@ export type ServerRuntime = {
 	 * sweeping it goes through it, so a wrap running a worker elsewhere removes and lists its own.
 	 */
 	runner(context: Context): Promise<WorkerRunner | undefined>;
+	/**
+	 * Whether a supervisor runs the server (`p4 start`): only then does `restart()` start it again; a foreground server
+	 * (`p4 server`) only stops. The owner's Plugins page offers Restart only while it is true.
+	 */
+	readonly supervised: boolean;
 	/** Stops the server, as `SIGTERM` does (the control plugin's command `stop`). */
 	stop(): void;
 	/**
@@ -330,7 +342,8 @@ export type WorkerPluginsReport =
 	| { readonly kind: "exited"; readonly incarnation: WorkerIncarnation };
 
 /** The server's process values (`ServerRuntime`), served by the base. */
-export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 1 });
+// 2: `home` replaced `workRoot`.
+export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 2 });
 
 /**
  * A started session worker as the route gets it: the link to its host, and what to do when the route does not take that
