@@ -18,6 +18,7 @@
 	display: flex;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
+	padding-inline-end: var(--rail-row-end, 0px);
 }
 
 .section {
@@ -36,7 +37,7 @@
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small);
 	min-inline-size: 0;
-	padding-inline-end: var(--semantic-dimension-space-padding-x-small);
+	padding-inline-end: var(--rail-row-end, var(--semantic-dimension-space-padding-x-small));
 	border-radius: var(--semantic-dimension-radius-small);
 }
 
@@ -69,6 +70,11 @@
 
 .fill {
 	flex: 1;
+}
+
+/* A group of things' name (rail-sections.tsx): drawn as a place's link, it folds instead of opening (no href). */
+.groupName {
+	cursor: pointer;
 }
 
 .newSession {
@@ -124,10 +130,37 @@
 	white-space: nowrap;
 }
 
-/* An archived place or session: greyed, its name only. */
+/* An archived place or session: greyed, its name and where it is ("Fix · in Mono"); each ends in an ellipsis when
+ * longer than its room, the place giving way first. */
 .archived {
+	display: flex;
+	flex: 1;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
 	padding-inline: var(--semantic-dimension-space-padding-medium);
 	color: var(--semantic-color-text-secondary);
+}
+
+.archivedName,
+.archivedPlace {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.archivedName {
+	flex: 0 1 auto;
+}
+
+/* The place takes the room the name leaves: none of its own to give up first. */
+.archivedPlace {
+	flex: 1 1 0;
+}
+
+.archivedPlace::before {
+	content: "· ";
 }
 
 /* A thing from above: greyed. */
