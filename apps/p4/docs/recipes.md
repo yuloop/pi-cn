@@ -315,8 +315,8 @@ export default defineFacet((host) => {
 
 - Names, builders, where `self.get` goes: [`plugins.md`](plugins.md) §2-3.
 - `deleted` may run again: make it safe to repeat. A call still under way can write after it and bring a row back (here
-  `add`'s `put`); rerunning `deleted` after such calls is planned. A background write updates only what still exists:
-  [`things.md`](things.md) "Footguns".
+  `add`'s `put`); the things layer runs `deleted` again once such calls ended (target §22). A background write (outside
+  a call) updates only what still exists: [`things.md`](things.md) "Footguns".
 
 Test it: [a kind's server side](#i-want-to-test-my-kinds-server-side). See: target
 [§3](target-api.md#3-things-definething),
@@ -1964,9 +1964,8 @@ export async function startSession(
 ```ts
 // rc-ops/test/ops.test.ts
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
-import { idOf, ThingsList, until, Workspace, withTicks } from "@earendil-works/p4/v1";
+import { idOf, ThingsList, until, uuidv7, Workspace, withTicks } from "@earendil-works/p4/v1";
 import { AgentConversation, AgentKind } from "@earendil-works/p4/v1/sessions";
 import type { ConversationView, EntryRecord } from "@earendil-works/p4/v1/web";
 import { within } from "@earendil-works/p4/v1/testing";
@@ -1986,8 +1985,8 @@ describe("a session", () => {
       const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
       const main = (await until(agent.main, (key) => key !== null, within("A's main", ctx)))!;
       const feed = await ctx.get(AgentConversation, { session, conversation: main });
-      // A random id per input: a retry with the same id is taken once.
-      await withTicks(feed, "send")!.submit({ parts: ["Hi!"], whenBusy: "steer", requestId: randomUUID() }, ctx);
+      // A new id per input: a retry with the same id is taken once.
+      await withTicks(feed, "send")!.submit({ parts: ["Hi!"], whenBusy: "steer", requestId: uuidv7() }, ctx);
       const read = withTicks(feed, "read")!;
       // The feed's `view` and entries are Durable's shapes, sent as `unknown()` (no schema): typed here as Durable's.
       await until(read.view, (view) => answered(view as ConversationView | null), within("the answer", ctx));
@@ -2185,15 +2184,10 @@ named by its verb and installed under the kind's agent form (`acme__tally__tally
 ```ts
 // rc-tally/worker.ts
 import { agentTool, bool, defineFacet, int, obj, opt, str, Workspace, WorkspaceId } from "@earendil-works/p4/v1";
-import {
-  chord,
-  defineSignal,
-  defineTool,
-  hook,
-  ToolTask,
-} from "@earendil-works/p4/v1/worker";
+import { chord, defineSignal, hook, ToolTask } from "@earendil-works/p4/v1/worker";
 import {
   answered,
+  defineTool,
   getThingWith,
   MAKER_NOTE,
   makeAsAgents,
@@ -2593,6 +2587,46 @@ body is the query container.
 See: target [§18](target-api.md#18-reusing-built-ins); [`testing.md`](testing.md) "UI tests" (`PHONE`,
 `DESKTOP`).
 
+### I want my screen's title and buttons in the window's title bar
+
+The window's top row is the chrome's title bar ([`page.md`](page.md) "Phone and desktop"). Your screen names itself
+with `TitleBarTitle` and puts its buttons there with `TitleBarItem`; both show while the screen is mounted. The hub app
+at the hub itself:
+
+```tsx
+// rc-team/hub-app.tsx
+import { Button, Text } from "@earendil-works/elanor-react";
+import { TitleBarItem, TitleBarTitle } from "@earendil-works/p4/v1/web/chrome";
+
+	if (focus === null) {
+		const name = path.at(-1)?.name ?? "";
+		return (
+			<>
+				<TitleBarTitle title={name} />
+				<TitleBarItem slot="trailing">
+					<Button hierarchy="tertiary" data-team-gear onClick={() => route.go("settings")}>
+						{t("settings")}
+					</Button>
+				</TitleBarItem>
+				<Text>{t("pickOne", name)}</Text>
+			</>
+		);
+	}
+```
+
+- `slot`: `"trailing"` at the bar's end, `"leading"` before the title (your app's own controls, a phone's ☰). Which
+  items you give at which width is yours (`useNarrowViewport()`): the coding app's switcher leads on a desktop and sits
+  in its drawer on a phone (`plugins/coding/app-frame.tsx`).
+- Order your buttons inside one item; items of one slot show in mount order. One `TitleBarTitle` per screen.
+- In a hosted view (a pane's view) both render nothing: only the page's top view fills the bar.
+- The chrome adds its own items (π and the switcher, the statuses, the account) unless your app places them itself
+  (`frame: "own"`, [`apps.md`](apps.md) "The chrome around an app").
+
+Test your screen's items where they show: `[data-title-bar] <your hook>`. Where the bar sits in an app's window is the
+chrome's to test (`plugins/chrome/test/frame.test.ts`).
+
+See: target [§18](target-api.md#18-reusing-built-ins), [§21 "The chrome"](target-api.md#the-chrome).
+
 ### I want a sheet that Back closes
 
 `useSheet()` owns one history entry for the stack of sheets, and `SheetFrame` draws a sheet as a modal from 48rem and
@@ -2985,8 +3019,9 @@ them).
 
 - A tick taken back between two calls refuses the second: give the agents a lower role on the server between two
   scripts (`plugins/notes/test/worker.test.ts`, "refuse a write ...").
-- Only a script through code mode catches a tool that drops `structuredOutput` (the types require the schema, not the
-  value).
+- The type check catches a tool that drops `structuredOutput` on a success or answers a value of another shape, with
+  `defineTool` from `/v1/worker/harness` (`/v1/worker`'s is Durable's, which types no value); only a script through
+  code mode catches what the types let through (harness.md, "Values for scripts").
 
 With an agent on a faux model, from any plugin's tests (`/v1/testing` only): `testHarness(t, { plugins }, ctx)` runs
 the session's worker in the test's process, linked to a `testServer` that loads your plugin and `TEST_MODEL_PROVIDER`.
