@@ -19,15 +19,14 @@ Beside them: the **supervisor** (restarts a crashed background server, 1 s doubl
 
 | `src/` | What |
 | --- | --- |
-| `bin.ts`, `supervisor.ts` | the command (`start`, `server`, `status`, `stop`, `restart`, `apply`, `list`, `paths`, `restore`, and `stored`, a plugin repository's check) |
-| `local-socket.ts` | `server.sock`, `supervisor.sock`: each a lock and the command's channel; the short link a socket path too long is bound and connected through (`socketAddress`, `shortLink`) |
+| `bin.ts`, `supervisor.ts` | the command (`start`, `server`, `status`, `stop`, `restart`, `apply`, `list`, `paths`, `restore`) |
+| `local-socket.ts`, `local-pipe.ts` | `server.sock`, `supervisor.sock`: each a lock and the command's channel; the short link a socket path too long is bound and connected through (`socketAddress`, `shortLink`); on Windows each a named pipe whose holder proves itself (`local-pipe.ts`) |
 | `files.ts` | a Pi's directories by kind (`PiDirs`: config, data, state, cache where the platform puts each, `piDirsOn`, or `--dir`'s one), private modes, `openPrivateStore`, `writePrivate`, the staged data a start takes (`takeStaged`) |
 | `server.ts`, `worker.ts` | the bootstraps: socket or session lock, store, host, plugins, the route, `ServerRuntime`, `WorkerRuntime` |
 | `app.ts` | `P4Principal`, `callerKey`, `API`, `KINDS` (facet kinds and their host packages), the base's addresses (`SIGN_OUT_PATH`, `INVITE_PATH`) |
 | `things/` | the things layer: kinds, workspaces, people and groups, ticks, the World, lists, records bound to things, and the page's registries, view host and view order; the core facets `pi.things` on the server and the page ([things.md](things.md)) |
 | `api/v1/shared/ids.ts`, `api/v1/testing/test-ids.ts` | the typed ids (`WorkspaceId`, `SessionId`, `ThingId`, keys, `KindName`, `EpochMs` with `epochNow`, `epochPlus`, `epochOf` and `NO_TIME`, `FolderPath`, `WorkspacePath`, `ViewId`, `PI_WORKSPACE`; target §2) and the tests' `ids` (`/v1/testing`) |
 | `applying.ts`, `apply-records.ts`, `base-code.ts`, `observed-plugins.ts`, `plugin-failures.ts` | the apply path, its record, base-change detection, the plugins view |
-| `stored-entries.ts`, `stored-declarations.ts`, `stored-check.ts`, `things/stored.ts` | the repo check of stored definitions ([data.md](data.md), "The repo check"): versions, fingerprints and their conflicts; what a facet script declares, evaluated with its host's modules (so the `p4` command loads the worker's API: `test/api-surface.test.ts` names it); `p4 stored` and `npm run check:stored`; the base's own list (`BASE_STORED`) |
 | `links.ts`, `route-recovery.ts`, `closing-link.ts`, `current-workers.ts` | open links per sign-in; restarts held against an unsettled start; each session's current worker |
 | `install.ts`, `codemode-worker.ts` | checkout or release layout, the worker's entry and V8 flags |
 | `daemons.ts` | pi-env's daemons (`piEnvDaemons`, through `/v1/server` and `/v1/worker`): `P4_PI_ENV_DAEMONS` (a directory laid out as pi-env's `bin/`), the only place when set (set but naming no directory, or empty, throws); else this machine's own is a checkout's cargo build (`npm run build:daemon` in `packages/env`: release, then debug), then the installed pi-env's `bin/`, which a release carries for every supported system. Another system's daemon (`for(system)`, an SSH host's once its system is detected) comes from the variable's directory when set, else the installed `bin/` (a checkout's build only for this machine's system). A daemon is a regular file, through valid links. Resolved at each call, so a facet's setup can read it |
@@ -63,9 +62,19 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   request and answer. `{ kind: "status" }` answers `ServerStatus` (pid, workers' pids, port, version, `startedAt`);
   `{ kind: "command", name, args? }` runs that entry of `ServerCommands`, `args` the command line's (JSON, which the
   command checks). The trust boundary is the OS user: no token
-  travels. POSIX only.
+  travels.
 - **Taking a socket** renames it into place under Chord's `processLock` guard: two starters after a crash cannot
   both win.
+- **On Windows** (`local-pipe.ts`) a channel is a named pipe of a fixed name (`\\.\pipe\p4-<hash of its socket
+  path>`), which is its lock as the socket file is on POSIX: the first listen holds it, the kernel frees it when its
+  holder exits, so no guard is needed. Pipe names are the whole machine's, so any local user may take that name first:
+  the start is refused then, naming the pipe (a denial of service, as the UI's port allows on every system). Such a
+  process cannot answer as p4: after it listens, the holder writes a new key beside its socket path
+  (`server.key`), and a client sends a nonce first, checks the holder's HMAC of it under that key, and only then sends
+  its request; a holder that can't prove itself is `unproven`, nothing it says is used and no pid of its is signalled.
+  Other users may open the holder's pipe read-only (a pipe's default access list), never write to it, and the holder
+  writes nothing before a nonce. The data directory's privacy is the profile's access list: a data directory outside
+  `%USERPROFILE%` gets a warning (`warnOutsideProfile` in `files.ts`).
 - **A socket path too long** (over 103 bytes on macOS, 108 on Linux) is bound and connected through a short link to
   its directory (`socketAddress`): `pi/<16 hex of the directory's SHA-256>` in the user's temporary folder on macOS
   (`getconf DARWIN_USER_TEMP_DIR`), in `$XDG_RUNTIME_DIR` elsewhere. The socket file stays in the data directory and
@@ -80,7 +89,8 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   `radius-status` and `radius-login`, the device code printed; or a folder on a machine: the owner's machines read by
   `backup-machines` as the owner's picker lists them, a Radius sign-in offered first so the owner's Radius machines
   come, and "connect another…" printing the owner link for the page's make form, an SSH host's test and install being
-  the SSH plugin's), lists the Pis there and asks whose (`--device`, else the only one), then the backup plugin's
+  the SSH plugin's), lists the Pis there, newest first, each by its machine, when it last backed up, its sessions and
+  its device id, and asks whose (`--device`, else the only one), then the backup plugin's
   `backup-list` and `backup-restore` (`plugins/backup/commands.ts`) restore it; the server restarts into it and the
   restored owner's link is printed. The command calls them by name over the Pi's socket (`ServerCommands`): the base
   imports no plugin's module. With `--from` the command first refuses a data directory that holds anything: it makes
@@ -354,8 +364,15 @@ Under `apps/p4/`:
 ## Planned
 
 - `reportError` records on telemetry with [ERNDL-715 Telemetry](https://linear.app/earendil/issue/ERNDL-715).
-- Windows, where the sockets would be named pipes any local user reaches: [ERNDL-1059 Platform hardening of the command
-  channel: Windows named pipes, the takeover guard](https://linear.app/earendil/issue/ERNDL-1059).
+- Windows, in progress: every command says so first (`WINDOWS_IN_PROGRESS` in `src/bin.ts`), and each refusal of what
+  Windows does not have yet carries the same words, "p4 on Windows is in progress (ERNDL-1059)", so a search finds
+  them all: the ssh plugin's SSH hosts (`runtime.ts`: a Unix socket broker, master connections). The secrets plugin's
+  built-in key vault works there, its key unencrypted and protected only by the profile's access list
+  (`file-vault.ts`, `WINDOWS_KEY_FILES`), which the same first words say; a key wrapped by the system (DPAPI) or an
+  access list p4 sets and checks is later work. The processes remain: a stop that has to kill
+  ends each process at once (any signal is `TerminateProcess`; a negative pid ends its leader alone), the supervisor's
+  stop of its server is no clean close, and detached workers outlive a crashed server until their link drops:
+  [ERNDL-1059 Platform hardening of the command channel: Windows named pipes, the takeover guard](https://linear.app/earendil/issue/ERNDL-1059).
 
 ## Where to read next
 
@@ -366,7 +383,6 @@ Under `apps/p4/`:
 | a command | `src/bin.ts` (usage, `status`), `src/local-socket.ts` (`ServerStatus`), `plugins/control/server.ts` |
 | how workers run | `plugins/runner/{local-runner,worker-process,server,worker}.ts`; `src/server.ts` (`usedRunner`, `startWorker`) |
 | apply, restart needed | `src/applying.ts`, `src/base-code.ts`, `test/apply.test.ts`, `test/bases.test.ts` |
-| `p4 stored` | `src/stored-check.ts`, `src/stored-declarations.ts`, `test/stored-check.test.ts` |
 | links and sign-ins at the route | `src/links.ts`, `src/route-recovery.ts`, `plugins/sign-in/sign-ins.ts` |
 | an API name | `target-api.md` §2, `test/entry-points.test.ts`, `test/api.test.ts` |
 | release, worker flags | `src/install.ts`, `test/release/release.test.ts` |
