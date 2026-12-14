@@ -68,6 +68,45 @@ export {
 `;
 }
 
+/**
+ * A kind whose things only shape workspaces made below (`appliesBelow`, session defaults): left out of `makes` where no
+ * workspaces are held, refused at the commit, and no Override here on the page there.
+ */
+const APPLIES_BELOW: readonly Mutation[] = [
+	{
+		rule: "appliesBelow: makes leaves the kind out where no workspaces are held",
+		file: "src/things/makes.ts",
+		find: '\tif (kind.kind === "thing" && kind.appliesBelow && !holdsWorkspaces) return { key: "appliesOnlyBelow" };\n',
+		replace: "",
+		tests: ["test/things/makes.test.ts"],
+		fails: "people in test.session",
+	},
+	{
+		rule: "appliesBelow: the commit refuses one where no workspaces are held, for server code too",
+		file: "src/things/tree.ts",
+		find: "\tif (info.appliesBelow) belowRefusal(workspaceKind, line, info);\n",
+		replace: "",
+		tests: ["test/things/making-rules.test.ts"],
+		fails: "server code's make in a session is refused at the commit",
+	},
+	{
+		rule: "appliesBelow: the row sheet offers Override here only where makes offers the kind",
+		file: "plugins/things/thing-row-sheet.tsx",
+		find: "&& makes !== undefined && mayMake(makes, { name: row.kind });",
+		replace: ";",
+		tests: ["plugins/things/test/thing-row-sheet.test.ts"],
+		fails: "no Override here on the row sheet",
+	},
+	{
+		rule: "appliesBelow: a thing's Settings face offers Override here only where makes offers the kind",
+		file: "plugins/things/thing-settings.tsx",
+		find: "&& !row.hidden && makes !== undefined && mayMake(makes, { name: row.kind });",
+		replace: "&& !row.hidden;",
+		tests: ["plugins/things/test/thing-row-sheet.test.ts"],
+		fails: "no Override here on its Settings face",
+	},
+];
+
 /** Roles in the World (ERNDL-1503 step 2): making's refusals, the management listing, a view's archive, Private sessions. */
 const ROLES_1503: readonly Mutation[] = [
 	{
@@ -553,9 +592,7 @@ const MOVED_IN: readonly Mutation[] = [
 		find: "return draw(hold.held);",
 		replace: "return draw(undefined as never);",
 		tests: [HOOKS.page],
-		// The case's own failure: its wait for the bell is never named (the world's close hangs on the gated frames
-		// before the browser driver's hook can say what the case stopped in).
-		fails: "✖ draws nothing while the thing loads, then the kind's view with the live reference",
+		fails: '[data-bell][data-rings=\\"0\\"]") !== null',
 	},
 	{
 		rule: "ERNDL-1271 moved-in: a hold stays ready while it loads again after it was live",
@@ -637,8 +674,7 @@ const MOVED_IN: readonly Mutation[] = [
 		replace:
 			"? { ...before, running: before.running, error: undefined }\n\t\t\t\t\t: { owner, group, running: 0, error: undefined },",
 		tests: [HOOKS.action],
-		// The case's own failure, as above: its wait for `pending` is never named.
-		fails: "✖ is pending while a call runs",
+		fails: '[data-action][data-pending=\\"true\\"]") !== null',
 	},
 	{
 		rule: "ERNDL-1271 moved-in: useAction's error is the refusal's message as text",
@@ -662,8 +698,7 @@ const MOVED_IN: readonly Mutation[] = [
 		find: "? { ...before, running: before.running + 1, error: undefined }",
 		replace: "? { ...before, running: before.running + 1 }",
 		tests: [HOOKS.action],
-		// The case's own failure: its wait is never named (see the rule on `pending` above).
-		fails: "✖ is pending while a call runs",
+		fails: '[data-action][data-pending=\\"true\\"][data-error=\\"\\"]") !== null',
 	},
 	{
 		rule: "ERNDL-1271 moved-in: useAction answers one run per language (a row's callbacks stay)",
@@ -727,9 +762,8 @@ const MOVED_IN: readonly Mutation[] = [
 		find: CHORD_REACT_EXPORTS,
 		replace: brokenUseEvents({ guard: "" }),
 		tests: [HOOKS.events],
-		// The probe holding no member breaks (`member.on` of none); the case's own failure, its wait never named (see the
-		// rule on `useAction`'s `pending`).
-		fails: "✖ does nothing for an undefined member",
+		// The probe holding no member breaks (`member.on` of none).
+		fails: '[data-listener=\\"a\\"][data-member=\\"false\\"]") !== null',
 	},
 	{
 		rule: "ERNDL-1271 moved-in: unmounting stops useEvents",
@@ -1569,6 +1603,30 @@ const MAKING_4A: readonly Mutation[] = [
 		tests: ["plugins/things/test/add-offers.test.ts", "plugins/things/test/add-thing.test.ts"],
 	},
 	{
+		rule: "+ New in a session: the folded configuration kinds leave Things for Configuration",
+		file: "plugins/things/add-offers.ts",
+		find: "things: folding ? choices.filter((choice) => !isFolded(choice, folded)) : choices,",
+		replace: "things: choices,",
+		tests: ["plugins/things/test/add-offers.test.ts"],
+		fails: "Things keeps no folded kind",
+	},
+	{
+		rule: "+ New in a session: a search ignores the fold",
+		file: "plugins/things/add-offers.ts",
+		find: "const folding = words.length === 0 && folded.size > 0;",
+		replace: "const folding = folded.size > 0;",
+		tests: ["plugins/things/test/add-offers.test.ts"],
+		fails: "a search shows the folded kinds matching in Things",
+	},
+	{
+		rule: "+ New in a session: a kind with a view of its own is no configuration",
+		file: "src/things/thing-page.ts",
+		find: "return (page?.views.length ?? 0) === 0;",
+		replace: "return true;",
+		tests: ["test/things/kind-face.test.ts"],
+		fails: "Notes, with a view, is content",
+	},
+	{
 		rule: "ERNDL-1592 More: an interface with one offered kind is that kind's row",
 		file: "plugins/things/add-offers.ts",
 		find: "if (group.length > 1 && ",
@@ -1873,8 +1931,8 @@ const REVIEW_1503: readonly Mutation[] = [
 	{
 		rule: "a group's role row asks its members' lists",
 		file: "src/things/world.ts",
-		find: 'if (of.kind !== "group") return this.#listsOf.get(party) ?? NO_LISTS;',
-		replace: "return this.#listsOf.get(party) ?? NO_LISTS;",
+		find: 'if (of.kind !== "group") return byParty.get(party) ?? NO_READERS;',
+		replace: "return byParty.get(party) ?? NO_READERS;",
 		tests: ["test/things/roles-world.test.ts"],
 	},
 	{
@@ -2302,7 +2360,7 @@ const SHARE: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1699: a kind with no view of its own shows no Share on its face",
 		file: "src/things/thing-page.ts",
-		find: "share: page?.face?.share ?? heading?.face?.share ?? (page?.views.length ?? 0) > 0,",
+		find: "share: page?.face?.share ?? heading?.face?.share ?? !isConfiguration(page),",
 		replace: "share: page?.face?.share ?? heading?.face?.share ?? true,",
 		tests: ["plugins/things/test/settings-kind-face.test.ts"],
 		fails: "no view: configuration, shared through its place",
@@ -2439,6 +2497,247 @@ const THING_PLACE: readonly Mutation[] = [
 		find: "\t\t\t\tremoveFrom(this.#placed, source.thing, value);\n",
 		replace: "",
 		tests: ["test/things/thing-place.test.ts"],
+	},
+];
+
+/** Workspaces and things by id (`TargetNames`): their rows' rules, what reaches a held side, the chunks and the bound. */
+const TARGET_NAMES_TEST = "test/things/target-names-view.test.ts";
+
+const TARGET_NAMES: readonly Mutation[] = [
+	{
+		rule: "a workspace inert for the caller has a row (on their path to presence)",
+		file: "src/things/target-names-view.ts",
+		find: "if (!present && !paths.has(workspace)) return undefined;",
+		replace: "if (!present) return undefined;",
+		tests: [TARGET_NAMES_TEST],
+		fails: "a workspace's rows as Workspace admits",
+	},
+	{
+		rule: "a workspace's row is present only where its own answer lets the caller in",
+		file: "src/things/target-names-view.ts",
+		find: "r.rules.ownRole(workspace, workspace, who) !== undefined;",
+		replace: "true;",
+		tests: [TARGET_NAMES_TEST],
+		fails: "a workspace's rows as Workspace admits",
+	},
+	{
+		rule: "a workspace's row reads its lines by key, none of what it holds",
+		file: "src/things/target-names-view.ts",
+		find: "const present = r.rules.ownRole(workspace, workspace, who) !== undefined;",
+		replace: "const present = r.rules.ownRole(workspace, r.rules.accessOf(workspace).own, who) !== undefined;",
+		tests: [TARGET_NAMES_TEST],
+		fails: "no thing of the leaf read",
+	},
+	{
+		rule: "a thing has a row only where ThingPlace admits the caller",
+		file: "src/things/target-names-view.ts",
+		find: 'if (placed.kind === "denied") return undefined;',
+		replace:
+			'if (placed.kind === "denied") return { thing, workspace: thing as never, kind: "" as never, name: "" };',
+		tests: [TARGET_NAMES_TEST],
+		fails: "a thing's rows as ThingPlace admits",
+	},
+	{
+		rule: "a role row of a party the asker counts as asks their sides whole",
+		file: "src/things/world.ts",
+		find: "for (const { before, after } of changes.roles) ofParty((after ?? before)!.partyKey);",
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "given h1",
+	},
+	{
+		rule: "the asker's person changed (their groups) asks their sides whole",
+		file: "src/things/world.ts",
+		find: 'for (const person of pending.persons) ofParty(partyKey({ kind: "person", person }));',
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "out of the group",
+	},
+	{
+		rule: "a thing a row of the asker's is on moved asks their sides whole (where their path starts)",
+		file: "src/things/world.ts",
+		find: 'for (const { partyKey: party } of this.c.roles.index("here").get(after.thing).values()) ofParty(party);',
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "that thing moved to z",
+	},
+	{
+		rule: "a line's structure change patches the ids anchored below it",
+		file: "src/things/world.ts",
+		find: "for (const at of below) patchAt(at, false);",
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "a made Private",
+	},
+	{
+		rule: "a line's structure change patches a workspaces side's ids above it (inert may turn)",
+		file: "src/things/world.ts",
+		find: "for (const at of pathOfText(line.pathText)) if (at !== workspace) patchAt(at, true);",
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "a moved under h",
+	},
+	{
+		rule: "a line renamed patches the ids anchored at it",
+		file: "src/things/world.ts",
+		find: 'if (placesChange(before, after) === "name") patchAt(after!.workspace, false);',
+		replace: 'if (placesChange(before, after) === "name") continue;',
+		tests: [TARGET_NAMES_TEST],
+		fails: "a renamed",
+	},
+	{
+		rule: "a thing renamed or moved patches its id in the sides asking it",
+		file: "src/things/world.ts",
+		find: "for (const thing of things) for (const view of this.#targetThings.get(thing) ?? []) addTo(patches, view, thing);",
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "the thing renamed",
+	},
+	{
+		rule: "the sides anchored at or below a line made, moved or gone are filed again",
+		file: "src/things/world.ts",
+		find: "for (const view of this.#targetNamesAt.get(at) ?? []) refiled.add(view);",
+		replace: "continue;",
+		tests: [TARGET_NAMES_TEST],
+		fails: "h's line cut (a below it)",
+	},
+	{
+		rule: "a things side is filed again at its thing's new place",
+		file: "src/things/world.ts",
+		find: "for (const view of this.#targetThings.get(thing) ?? []) refiled.add(view);",
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "x made Private (no row of Ada's there)",
+	},
+	{
+		rule: "a TargetNames chunk past its bound is refused, saying so",
+		file: "src/things/list-objects.ts",
+		find: "return constant(chunk(workspaces) && chunk(things) ? PRESENT : TOO_MANY);",
+		replace: "return constant(chunk(workspaces) && chunk(things) ? PRESENT : NOT_A_PARTY);",
+		tests: [TARGET_NAMES_TEST],
+		fails: "Received false",
+	},
+	{
+		rule: "the server holds no TargetNames",
+		file: "src/things/list-objects.ts",
+		find: 'if (principal.kind === "server") return constant(NOT_A_PARTY);',
+		replace: "",
+		tests: [TARGET_NAMES_TEST],
+		fails: "Missing expected rejection",
+	},
+	{
+		rule: "a session's agents hold TargetNames as persons do",
+		file: "src/things/list-objects.ts",
+		find: 'if (principal.kind === "server") return constant(NOT_A_PARTY);',
+		replace: 'if (principal.kind !== "person") return constant(NOT_A_PARTY);',
+		tests: [TARGET_NAMES_TEST],
+		fails: "this list is a person's or an agent's",
+	},
+	{
+		rule: "new ids fill the chunks' free room first",
+		file: "src/things/target-chunks.ts",
+		find: "let at = fill(queue, coming, 0);",
+		replace: "let at = 0;",
+		tests: ["test/things/target-chunks.test.ts"],
+		fails: "the smallest took it",
+	},
+	{
+		rule: "the chunks' count stays within ceil(n / 50) + 1",
+		file: "src/things/target-chunks.ts",
+		find: "for (; count > most; count--) {",
+		replace: "for (; count > most + 1000; count--) {",
+		tests: ["test/things/target-chunks.test.ts"],
+		fails: "within the bound",
+	},
+	{
+		rule: "an id holding a comma is left out of the chunks",
+		file: "src/things/target-chunks.ts",
+		find: 'for (const id of ids) if (!id.includes(",")) wanted.add(id);',
+		replace: "for (const id of ids) wanted.add(id);",
+		tests: ["test/things/target-chunks.test.ts"],
+		fails: "the id holding a comma left out",
+	},
+	{
+		rule: "a replaced chunk is kept until its successors settle",
+		file: "src/things/target-chunks.ts",
+		find: 'if (state(text) === "ready" && !settledFor(chunks, ids, state)) continue;',
+		replace: "",
+		tests: ["test/things/target-chunks.test.ts"],
+		fails: "its successor still loads",
+	},
+	{
+		rule: "useTargetNames answers from a replaced chunk while its successor loads (make-before-break)",
+		file: "src/things/lists-page.ts",
+		find: "if (at !== undefined && !settled(at.text)) rows.set(idOf(row), row);",
+		replace: "if (at === undefined) rows.set(idOf(row), row);",
+		tests: ["test/target-names.test.tsx"],
+		fails: "no old name absent while the new chunks load",
+	},
+	{
+		rule: "useTargetNames answers one object while what it shows is the same",
+		file: "src/things/lists-page.ts",
+		find: "return useSameAnswer(shownNow);",
+		replace: "return shownNow;",
+		tests: ["test/target-names.test.tsx"],
+		fails: "one ready answer through the handover and its release",
+	},
+	{
+		rule: "an emptied chunk is dropped before new ids fill the survivors",
+		file: "src/things/target-chunks.ts",
+		find: "else if (kept.size > 0) live.push({ before: chunk, own: kept, made: chunk.made });",
+		replace: "else live.push({ before: chunk, own: kept, made: chunk.made });",
+		tests: ["test/things/target-chunks.test.ts"],
+		fails: "one chunk: the survivor took the new id",
+	},
+	{
+		rule: "useTargetNames starts from no chunks on another host",
+		file: "src/things/lists-page.ts",
+		find: "const from = previous?.host === host ? previous : undefined;",
+		replace: "const from = previous;",
+		tests: ["test/target-names.test.tsx"],
+		fails: "B asked for B's id alone",
+	},
+	{
+		rule: "the held store keeps its linger cap at a turn's end, so StrictMode's replay revives its references",
+		file: "src/api/v1/web/held-store.ts",
+		find: "queueMicrotask(() => this.#keepCap());",
+		replace: "this.#keepCap();",
+		tests: ["test/held-hooks.test.tsx"],
+		fails: "each reference held once",
+	},
+	{
+		rule: "useTargetNames stores the chunks a commit showed, never a render's",
+		file: "src/things/lists-page.ts",
+		find: "const sides = sidesFor(host, workspaceIds, thingIds, committed);",
+		replace:
+			"const sides = sidesFor(host, workspaceIds, thingIds, committed);\n\tif (sides !== committed) commit(sides);",
+		tests: ["test/target-names.test.tsx"],
+		fails: "only A's chunk held: B's render left nothing",
+	},
+	{
+		rule: "useHeldEach gives every take back at its unmount, at once",
+		file: "src/api/v1/web/held.ts",
+		find: "for (const take of kept.current!.taken.values()) take.give();",
+		replace:
+			"const later = kept.current!.taken; queueMicrotask(() => { for (const take of later.values()) take.give(); });",
+		tests: ["test/held-hooks.test.tsx"],
+		fails: "given back at the unmount",
+	},
+	{
+		rule: "the held store follows a reference's end though its state watch stopped before it started",
+		file: "src/api/v1/web/held-store.ts",
+		find: "void handle.closed.then(ended);\n\t\t\t\thandle.start(",
+		replace: "handle.start(",
+		tests: ["test/held.test.ts"],
+		fails: "no ended reference left in the store",
+	},
+	{
+		rule: "useHeldEach gives back only the keys that leave",
+		file: "src/api/v1/web/held.ts",
+		find: "if (same === undefined || !taken.has(key)) take.give();",
+		replace: "take.give();",
+		tests: ["test/held-hooks.test.tsx"],
+		fails: "only the five that left linger",
 	},
 ];
 
@@ -5919,6 +6218,7 @@ const MUTATIONS: readonly Mutation[] = [
 	...SERVER_SELECTIONS,
 	...NAMES_1539,
 	...ROLES_1503,
+	...APPLIES_BELOW,
 	...REVIEW_1503,
 	...MAKING_4A,
 	...SHARE,
@@ -5933,6 +6233,7 @@ const MUTATIONS: readonly Mutation[] = [
 	...ROW_TICKS,
 	...THING_PLACE,
 	...ROLE_PLACES,
+	...TARGET_NAMES,
 	...GET_THING,
 	...AGENT_MAKE,
 	...AGENT_TOOLS,

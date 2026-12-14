@@ -45,7 +45,6 @@ export const page = thingsPlugin.messages(
 			ownersOnly: "owners only",
 			startApp: "Start app",
 			startAppLine: "What everyone sees at this Pi's address",
-			searchKind: (kind: string) => `Search ${kind}`,
 			noneFoundHere: "Nothing matches.",
 			topFixed: "The top of this Pi: it can't be moved or archived.",
 			hidden: "Disabled",
@@ -65,6 +64,10 @@ export const page = thingsPlugin.messages(
 			recommendedHere: "Recommended here",
 			places: "Places",
 			things: "Things",
+			// Where a place folds configuration kinds (a session): the fold's row, and a folded kind's row a search shows.
+			configuration: "Configuration",
+			configurationLine: "Usually set on a place above, so everything below gets it",
+			configurationAside: (end: string) => `Configuration · ${end}`,
 			overrideOffer: (title: string) => `${title} · Override here`,
 			make: "Make",
 			nameMissing: "Give it a name.",

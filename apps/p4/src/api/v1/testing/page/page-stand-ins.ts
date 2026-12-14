@@ -19,7 +19,7 @@ import {
 	memoryLinkPair,
 	translationsFacet,
 } from "@earendil-works/chord";
-import { type MarkdownEngines, MarkdownEnginesProvider } from "@earendil-works/elanor-markdown/react";
+import { MarkdownEnginesProvider } from "@earendil-works/elanor-markdown/react";
 import {
 	type Context,
 	defineFacet,
@@ -43,9 +43,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { callerKey, SERVER } from "../../../../app.ts";
 import { thingsPageFacet } from "../../../../things/page-registries.ts";
 import { Pi } from "../../../../things/workspace.ts";
-import { markdownEngines } from "../../../../web/engines.ts";
+import { type PageEngines, pageEngines } from "../../../../web/engines.ts";
 import { pageFacet } from "../../../../web/page-facet.ts";
 import { WEB_MODULES } from "../../../../web/web-modules.ts";
+import { CodeTokenizerContext } from "../../web/code-colors.ts";
 import { heldStoreOf } from "../../web/held-store.ts";
 import type { HistoryWindow } from "../../web/page-history.ts";
 import { startHistoryOf } from "../../web/route.ts";
@@ -140,7 +141,10 @@ export type PageStandIns = {
 	/** The page's host (what `HostProvider` gives its components) and the stand-in server's. */
 	readonly host: Host<P4Principal>;
 	readonly server: Host<P4Principal>;
-	/** Renders `node` as the page's content: under the page's host, its Markdown engines and its page holds. */
+	/**
+	 * Renders `node` as the page's content: under the page's host, its Markdown engines and the code colors' Shiki (one
+	 * Shiki, as the page's), and its page holds.
+	 */
 	render(node: ReactNode): void;
 	/** Testing Library's queries over the page's document. */
 	readonly screen: BoundFunctions<typeof queries>;
@@ -225,7 +229,7 @@ export async function pageStandIns(options: PageStandInsOptions, context: Contex
 			heldStoreOf(host).drain();
 		});
 		// One set of engines for the page's life, as the page's entry makes it.
-		const engines = markdownEngines();
+		const engines = pageEngines();
 		return {
 			host,
 			server,
@@ -374,12 +378,19 @@ const CONNECTED = { now: () => "connected" as const, follow: () => {} };
 /** No answer for any call: every method the page calls but the person's own data's is refused. */
 const NO_ANSWERS: StandInAnswers = () => undefined;
 
-/** `node` as the page's content: under `host`, its Markdown `engines` and the page's holds (the chrome's frame's). */
-function page(host: Host<P4Principal>, engines: MarkdownEngines, node: ReactNode): ReactNode {
+/**
+ * `node` as the page's content: under `host`, its `engines` (Markdown's, the code colors') and the page's holds (the
+ * chrome's frame's).
+ */
+function page(host: Host<P4Principal>, engines: PageEngines, node: ReactNode): ReactNode {
 	return createElement(
 		HostProvider<P4Principal>,
 		{ host },
-		createElement(MarkdownEnginesProvider, { engines }, createElement(Holds), node),
+		createElement(
+			MarkdownEnginesProvider,
+			{ engines: engines.markdown },
+			createElement(CodeTokenizerContext, { value: engines.code }, createElement(Holds), node),
+		),
 	);
 }
 

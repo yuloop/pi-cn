@@ -11,16 +11,16 @@
 // while it isn't known yet whether the subagent is archived (A's archived list, followed while a subagent's composer
 // shows). A pick and a send go out at once, unordered against each other: the session's settings reach the worker
 // eventually, so a send right after a pick may still go to the previous model. Nothing for a reader without Send (no
-// disabled composer). It holds the same feed as the transcript (`useHeld`) and keeps the conversation's model following
-// while it shows. It gives the field `check` over the conversation's `Mentions` on the same worker, held only while the
-// feed is held with Send (so asking never starts a worker the feed hadn't).
+// disabled composer). It holds the same feed as the transcript (`useConversationHold`) and keeps the conversation's
+// model following while it shows. It gives the field `check` over the conversation's `Mentions` on the same worker,
+// held only while the feed is held with Send (so asking never starts a worker the feed hadn't).
 
 import { Composer as ElanorComposer } from "@earendil-works/elanor-react";
-import type { Context, SessionId } from "@earendil-works/p4/v1";
+import { type Context, type SessionId, uuidv7 } from "@earendil-works/p4/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/p4/v1/harness";
 import { Mentions, type MentionWhere } from "@earendil-works/p4/v1/mentions";
 import type { ProviderRows } from "@earendil-works/p4/v1/providers";
-import { AgentConversation, type AgentKind, type SendPart, type WhenBusy } from "@earendil-works/p4/v1/sessions";
+import type { AgentConversation, AgentKind, SendPart, WhenBusy } from "@earendil-works/p4/v1/sessions";
 import { type Access, type Held, useHeld, useMessages, useWatch } from "@earendil-works/p4/v1/web";
 import {
 	ModelPicker,
@@ -32,6 +32,7 @@ import { useSessionAgent } from "@earendil-works/p4/v1/web/sessions";
 import {
 	type RefObject,
 	useCallback,
+	useEffect,
 	useImperativeHandle,
 	useMemo,
 	useRef,
@@ -45,15 +46,20 @@ import {
 	type SessionComposerHandle,
 	type SessionComposerProps,
 } from "./contract.web.ts";
-import type { ConversationModel, ConversationModels, FeedRef } from "./conversation-model.ts";
+import { useConversationHold } from "./conversation-hold.ts";
+import type { ConversationModel, ConversationModels } from "./conversation-model.ts";
 import { conversationDraft } from "./draft.ts";
 import { ConversationFigures } from "./figures.tsx";
 import { messages } from "./messages.ts";
 import { type ModelSetter, useModelChoice } from "./model-choice.ts";
 import { useTouch } from "./touch.ts";
+import { useSliceSubscribe } from "./transcript-context.ts";
 
-/** A hold reading no member: the feed's view is the model's to follow, `Mentions` has none. */
+/** A hold reading no member: `Mentions` has none. */
 const NO_READ = [] as const;
+
+/** What the composer's following of the model listens with: nothing, it only keeps the model following. */
+const FOLLOW = (): void => {};
 
 /** What the composer reads of the session's agent thing: the choices, the session's model, the main one. */
 const COMPOSER_READ = ["settings", "model", "main"] as const;
@@ -63,13 +69,11 @@ const REPORTS = ["conversations"] as const;
 
 /** The session's composer (see the file's head). */
 export function SessionComposerView(props: SessionComposerProps & { readonly models: ConversationModels }) {
-	const feed = useHeld(AgentConversation, { session: props.session, conversation: props.conversation }, NO_READ);
-	const held = feed.kind === "ready" ? feed.held : undefined;
-	const reader = held?.can.read;
-	const sender = held?.can.send;
-	if (held === undefined || reader === undefined || sender === undefined) return null;
-	// Read gives the parts of the feed the model uses.
-	return <Wired {...props} model={props.models.of(reader as unknown as FeedRef)} feed={held} sender={sender} />;
+	const hold = useConversationHold(props.models, props.session, props.conversation);
+	const sender = hold.kind === "ready" ? hold.feed.can.send : undefined;
+	// Loading, a refusal and a failure are the transcript's to say: no composer meanwhile.
+	if (hold.kind !== "ready" || sender === undefined) return null;
+	return <Wired {...props} model={hold.model} feed={hold.feed} sender={sender} />;
 }
 
 /**
@@ -85,11 +89,9 @@ function Wired(
 	},
 ) {
 	const { model, feed, sender, session, conversation } = props;
-	useSyncExternalStore(model.subscribe, () => model.state());
-	const busy = useSyncExternalStore(
-		(listener) => model.live.subscribe("busy", listener),
-		() => model.live.get("busy"),
-	);
+	// The conversation's model follows its view while the composer shows (its live slices: `busy`, the figures).
+	useEffect(() => model.subscribe(FOLLOW), [model]);
+	const busy = useSyncExternalStore(useSliceSubscribe(model.live, "busy"), () => model.live.get("busy"));
 	// The session's own agent thing, held once per page with its choices.
 	const hold = useSessionAgent(session, COMPOSER_READ);
 	const agent = hold.kind === "ready" ? hold.held : undefined;
@@ -130,16 +132,13 @@ function Wired(
 	// A subagent's composer names it: its registry name on A.
 	const name =
 		conversation === main ? undefined : settings?.rows.find((row) => row.conversation === conversation)?.name;
-	const state = useMemo(
-		() =>
-			// An archived subagent's note first: a send restores it before anything answers.
-			restore?.kind === "archived"
-				? { text: t("restoresSubagent"), live: false }
-				: noModel !== undefined
-					? { text: noModel, live: answering }
-					: undefined,
-		[noModel, answering, restore, t],
-	);
+	// An archived subagent's note first: a send restores it before anything answers.
+	const state =
+		restore?.kind === "archived"
+			? { text: t("restoresSubagent"), live: false }
+			: noModel !== undefined
+				? { text: noModel, live: answering }
+				: undefined;
 	const picker = useRef<ModelPickerHandle>(null);
 	const field = useRef<ComposerHandle>(null);
 	useImperativeHandle(
@@ -175,7 +174,7 @@ function Wired(
 			// An archived subagent is restored before it gets the message (a refused restore sends nothing).
 			if (restore?.kind === "archived") await restore.archive.archiveAgent({ conversation, archived: false }, ctx);
 			// The send's request id (the worker drops a repeat of it), no stored id.
-			return sender.submit({ parts: [...parts], whenBusy, requestId: crypto.randomUUID() }, ctx);
+			return sender.submit({ parts: [...parts], whenBusy, requestId: uuidv7() }, ctx);
 		},
 		[sender, restore, conversation],
 	);

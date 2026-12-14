@@ -126,6 +126,10 @@ plugin's contract.
    `plugins/sessions/test/web.test.ts`).
 3. **No deadlines.** A wait has no timeout of its own: on a loaded machine a correct wait takes many times as long.
    The case timeout (`--test-timeout=120000`) is the one hang guard, and a timed-out case prints the waits it began.
+   Their description starts at the timeout, before the case's teardown runs, so a teardown that fails then (the hooks
+   world's `closeChecked`, finding the page's errors) hides nothing; a browser wait is read on the page, and printed,
+   before the teardown leaves or closes it. A case names and ends only the waits its own body began, never those of a
+   case running beside it (`concurrency: true`).
    A timed rule (a debounce, an idle stop) paces its steps by what the code did; elapsed time is only a lower bound.
    - A client's `get` waits the host's default 60 s: across slow work (an apply, a runner reload, a worker's start
      under load) use `client.hold(…)` plus `until(ref.state, (s) => s.kind === "live", within(…))`
@@ -157,7 +161,8 @@ plugin's contract.
     - The runner applies it in the copy (`find` exactly once) and runs `tests` (type-checks them for `types: true`);
       one must fail and print `fails`, the rule's own assertion message (`"the workspace's Settings shows its
       General"`); a failure elsewhere counts as `ELSEWHERE`, not caught. A `fails` text the passing run prints is refused.
-    - Each case times out at two minutes, as in `npm test`: a mutant that hangs a wait prints its failure.
+    - Each case times out at two minutes, as in `npm test`: a mutant that hangs a wait prints the wait it stopped in;
+      its expression is the rule's `fails` (`'[data-action][data-pending=\\"true\\"]") !== null'`), not the case's title.
     - A rule's `find` stays in its file exactly once: a change that moves the code updates the rule in the same commit.
       `--check` checks every rule's `find` and runs nothing; `test/mutation-paths.test.ts` runs it over every runner.
 
@@ -259,7 +264,7 @@ view at an address. What is faked is the server side and the browser:
 | any other contract | a `StandIn` of the test's own, `{ serve: (host, calls) => host.serve(Contract, factory, { admit }) }`: Chord's own serve on the stand-in server's host, its members from `standInValue` and `standInRows` (a list: `rows.list(self, "list").value`, the rows' `StandInList` in `serve` too), its methods recording themselves (`calls.record(call)`, or `calls.answer(call, ctx)` to record and answer as `answers` says, `calls.respond(call, ctx)` to answer one recorded already); `RolePlaces` so: `test/page-stand-ins.test.tsx`, "serves a contract with a `StandIn` of the test's own" |
 | other plugins' components | `components: [componentOf(Token, Fake)]`; or a built-in's real page facet, `builtIns: ["things", "layout", …]`, built as a Pi builds it (most pages want `things`: `SheetFrame`, the rows, `PageView`) |
 | the calls the page makes | each recorded in `log.calls` as it is made, once: `MyMarks.set` and `MyPreferences.set` change the model; `SelectionList.more` loads the next page; a kind's stand-in answers its own methods (its `answer` passing one to `answers`); every other (`Workspace`'s, `DefaultApp.setApp`, …) is answered by `answers(call)`, refused where it answers `undefined` |
-| the browser | jsdom, a window per page stand-in; a recorded history (`RecordedWindow`) and `navigation`; media queries from `viewport` (`PHONE`, `DESKTOP`) and `colorScheme`; `localStorage` seeded by `storage`; no layout (`ResizeObserver` never calls back); an asset imported by `?url` (a `.wasm`) is its `file:` URL, never fetched |
+| the browser | jsdom, a window per page stand-in; a recorded history (`RecordedWindow`) and `navigation`; media queries from `viewport` (`PHONE`, `DESKTOP`) and `colorScheme`; `localStorage` seeded by `storage`; no layout (`ResizeObserver` never calls back, a range's rects are empty, an element has no animations, an input event no target ranges: what Elanor's composer and Base UI call); `AbortController` and `AbortSignal` the window's (jsdom refuses Node's signal in `addEventListener`); an asset imported by `?url` (a `.wasm`) is its `file:` URL, never fetched. A popup positioned by Floating UI reads its anchor as out of view (every rect is empty), so a list that takes keys only while its anchor shows (Elanor's composer suggestions: Escape, arrows, Enter and Tab) takes none: those keys are a browser case's |
 
 ```tsx
 // plugins/coding/test/rail-foot.test.tsx (excerpts)
@@ -283,13 +288,20 @@ function opened(viewport: Viewport, ticks: StandInPlace["ticks"] = undefined): P
 		await waitFor(() => assert.equal(gear()?.dataset.codingPiSettings, "on"));
 ```
 
-- **Driving it:** `render(node)` (under the page's host, its Markdown engines and its page holds), `screen`
-  (Testing Library's queries over the page), `user` (`user-event`), `behavior` (the setters: `setFacts`, `setMark`,
-  `setTicks` (a place's: a tick list, `"inert"` or `"none"`, denied; a thing's `[]`: not let in, out of the things list,
-  bare in the management listing), `rename`, `addChild`, `removeChild`, `setThings` (marks given with a thing are its
-  own; without them it keeps those it had), `setRows` (a row left out ages out; the rows kept keep their place in the
-  order, so a list's window keeps its end), `setPreference`, `setViewport`, `setLanguage`), `back()` and `forward()`
-  (the person's, synchronous), `history` (`index`, `url`, `urls()`); `host` and `server` are the two Chord hosts.
+- **Driving it:** `render(node)` (under the page's host, its Markdown engines and the code colors' Shiki, one Shiki as
+  the page's, and its page holds: a page test drawing a tool step's code or a transcript loads Shiki and its grammars in
+  jsdom), `screen` (Testing Library's queries over the page), `user` (`user-event`), `behavior` (the setters:
+  `setFacts`, `setMark`, `setTicks` (a place's: a tick list, `"inert"` or `"none"`, denied; a thing's `[]`: not let in,
+  out of the things list, bare in the management listing), `rename`, `addChild`, `removeChild`, `setThings` (marks given
+  with a thing are its own; without them it keeps those it had), `setRows` (a row left out ages out; the rows kept keep
+  their place in the order, so a list's window keeps its end), `setPreference`, `setViewport`, `setLanguage`), `back()`
+  and `forward()` (the person's, synchronous), `history` (`index`, `url`, `urls()`); `host` and `server` are the two
+  Chord hosts. Text goes into an editor (the composer's field) by `insertText(element, text)` (`/v1/testing/page`): one
+  `insertText` input carrying the whole text, as a browser's input method commits it (the browser driver's `type`);
+  `user.keyboard` types a key at a time, and an editor reads that differently (a list answering `@Le` makes a chip at
+  the next space). Keys stay `user.keyboard`'s, but a list that takes keys only while its anchor shows takes none here
+  (the Faked table, "the browser"): a case pressing Escape, arrows, Enter or Tab in the composer's suggestions keeps
+  that step in the browser, as do IME, the caret after a real pointer press and edits around chips.
 - **What to assert:** `log.moves` (the page's own moves, each `push`, `replace` or `traverse` with its address: the
   exact history steps; it starts with the page's start, a `replace` keying the first entry, so a test slices from a
   length it took; the person's `back()` and `forward()` are not the page's and are not in it), `log.calls` (contract,
@@ -305,8 +317,9 @@ function opened(viewport: Viewport, ticks: StandInPlace["ticks"] = undefined): P
   before it threw, what failed thrown together. A start that fails closes what it opened and throws its own error. A
   case closes its page in `afterEach`.
 - **Waits:** Testing Library's `findBy…` and `waitFor`, with no deadline of their own (the register sets it): the
-  case timeout is the guard. Inside `waitFor` assert on values, never on an element: a failed assertion prints the
-  whole jsdom node, at every poll (`assert.ok(queryByText(…) === null)`, not `assert.equal(node, null)`).
+  case timeout is the guard. Inside `waitFor` as everywhere, assert on text, counts and `=== null`, never with an
+  element as an operand ("Footguns", "An element in a comparing assertion"): `waitFor` polls, so a check that fails
+  once before it passes runs that failure too.
 - **The identity rule's shape** (page.md, "Identity"): render the component, bump it with nothing changed, the
   hook's answer is the same object (`Object.is`); change the source (`behavior.setFacts`, `setTicks`), the answer is a
   new one. The base runs every exported hook's fixture this way on stand-ins: `test/hook-identity-stand-ins.test.tsx`.
@@ -327,7 +340,9 @@ menu's direction and the phone's real drawer; `notes-view.test.ts` the renders i
   visible and on top), `type(selector, text)` (inserts text, no key events), `settled`, `evaluate`, `back`/`history()`;
   it keeps `console`, `errors`. `back` returns before the navigation lands: wait with `at`. A `wait` expression
   that throws counts as "not yet". `wait` takes the expression's value as it is: a promise is truthy, so a check that
-  awaits reads `evaluate` once its state is reached, or polls it with `eventually`.
+  awaits reads `evaluate` once its state is reached, or polls it with `eventually`. Assert on the plain values
+  `evaluate` returns (text, counts, `=== null` computed in the page; "Footguns", "An element in a comparing
+  assertion").
 - **The service worker is on** in every page test, as in production (`src/web/public/sw.js`, page.md "Installable and
   offline"): each page's browser context and origin are its own, so no test meets another's worker. It keeps the page
   and its code, never data; a page opened again while its server is down starts from it (`page.open` succeeds, the
@@ -433,6 +448,36 @@ const ref = await ctx.get(NotesKind.contract, params, { readyTimeout: 500 });
 // right: the host's default wait; the case timeout is the guard
 const ref = await ctx.get(NotesKind.contract, params);
 ```
+
+**An element in a comparing assertion** takes the machine's memory instead of failing. A failing `assert.equal` or
+`deepEqual` (`node:assert/strict`'s `strictEqual`, `deepStrictEqual`), or `partialDeepStrictEqual`, diffs its operands
+even when given a message: Node inspects both to depth 1000 (no `util.inspect.custom`), then runs a diff that holds,
+against `null`, about 8 × lines² bytes outside the JS heap, synchronously. A rendered element reaches the whole page
+through its React fiber (`__reactFiber$…`): about 400,000 lines, gigabytes a second, past the case timeout and
+`--max-old-space-size`. Any operand whose inspection reaches a large graph does the same (a page stand-in, a host).
+The `not` forms don't diff, but without a message they print the inspected operand (seconds, up to a GB): keep
+elements out of them too. Compare text, counts, or `===` in `assert.ok`.
+
+```tsx
+// wrong: fine while it passes; the day it fails it never returns
+assert.equal(page.screen.queryByText("Signing in…"), null, "no claim to sign in");
+assert.equal(document.querySelector("[data-piece-app]"), drawn);
+await waitFor(() => assert.equal(page.screen.queryByText("note 1"), null));
+// right
+assert.ok(page.screen.queryByText("Signing in…") === null, "no claim to sign in");
+assert.ok(drawn !== null && document.querySelector("[data-piece-app]") === drawn, "the same app, mounted");
+await waitFor(() => assert.ok(page.screen.queryByText("note 1") === null, "note 1 gone"));
+assert.equal(document.querySelector("[data-row]")?.textContent, "note 1");
+```
+
+`test/assert-operands.test.ts` refuses, in every test file, such an assertion whose operand is a query (`getBy…`,
+`queryBy…`, `findBy…` and their `All` forms, `querySelector…`, `closest`, `getElementById`, `getElementsBy…`), an
+element property (`activeElement`, `parentElement`, …), an item of a list of elements (`[i]`, `.at`, `.item`, `.find`,
+…), a name bound to one in its scope (destructured and loop variables, assignments, a function of the file returning
+one), or an array, object, `Array.from` copy, condition or fallback (`?:`, `??`, `||`) holding one; a value read off an
+element (`.textContent`, `.length`, `.getAttribute(…)`) passes. It reads syntax, not types, so it misses an element from
+a helper in another file, a method, a parameter, a property (`page.row`, `ref.current`, `event.target`,
+`document.body`), or a callback's result (`const row = await waitFor(() => …)`): the rule is yours to keep.
 
 **A click without real input** "works" on a hidden or covered button.
 
