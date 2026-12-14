@@ -137,7 +137,7 @@ export const page = thingsPlugin.messages(
 			whereThing: "on this thing",
 			whereAt: (name: string) => `at ${name}`,
 			byRemoved: "someone removed",
-			bySystemOwner: "the system, as the owner",
+			bySystemOwner: "the system, as an owner",
 			bySystemMaker: "the system, as its maker",
 			bySystemOwnAgents: "the system, as this place's own agents",
 			byPlugin: (name: string) => `the plugin ${name}`,
@@ -240,7 +240,19 @@ export const page = thingsPlugin.messages(
 				`${name}'s roles and group memberships go, their open invite links are revoked and their sign-ins end. What they made stays, and so do the roles they gave others.`,
 			removeAct: "Remove",
 			removeFromPiNote: "Remove takes them out of every place; what they made stays.",
-			ownerNotManaged: "Owners can't be removed or signed out here.",
+			ownerNotManaged: "Owners can't be removed or signed out. Remove them as owner first.",
+			// Making a person an owner and removing one (`person-manage.tsx`, `OwnerAct`).
+			makeOwner: "Make owner",
+			makeOwnerTitle: (name: string) => `Make ${name} an owner?`,
+			makeOwnerText: (name: string) =>
+				`Owners can do everything on this machine, including its sign-ins and keys. ${name} will see every person and place, and can change all of it.`,
+			makeOwnerAct: "Make owner",
+			removeOwner: "Remove as owner",
+			removeOwnerTitle: (name: string) => `Remove ${name} as owner?`,
+			removeOwnerText: (name: string) =>
+				`${name} loses the owner's powers and the Admin role in Global that comes with them. Their roles in places stay.`,
+			removeOwnerAct: "Remove as owner",
+			machineOwnerLine: "The owner of this machine: always an owner.",
 			// The group page (`group-view.tsx`).
 			removeFromGroup: (group: string) => `Remove from ${group}`,
 			removeMemberNote: (name: string, group: string) =>
@@ -256,6 +268,10 @@ export const page = thingsPlugin.messages(
 			groupNote: (place: string) =>
 				`${place}'s Admins add and remove its members. Give it a role here, or join it through an invite link.`,
 			roleHere: "Role here",
+			// Made, its role here refused: the group's page, where its role row sets one.
+			openGroup: "Open the group",
+			// A role's removal where the reader has no Share (`person-manage.tsx`).
+			noShareHere: "You can't change roles there.",
 			// The invite sheet (target §10, §18).
 			inviteRole: "Their role",
 			inviteTarget: "To",
@@ -331,7 +347,7 @@ export const page = thingsPlugin.messages(
 			moveArchivedLeftOut: "Archived places below aren't counted.",
 			movedTo: (name: string, to: string) => `${name} moved to ${to}`,
 			moveUndo: "Undo",
-			// A row's ⋯ where its tap opens the thing (`HereRows`' `tap: "open"`).
+			// A thing row's ⋯, opening its sheet (its tap opens its Settings face or the thing).
 			rowActions: (name: string) => `Actions for ${name}`,
 		},
 	},

@@ -1,7 +1,8 @@
 // Mentions in the composer on page stand-ins (`mentions-stand-ins.ts`: Anna in the session "Deploy fix" in Team, Leo
 // beside her, a card in Team, the mention probes): a picked mention goes out as its part, a hand-typed `@Leo` as words;
-// the composer marks a mention the agent can't read once the check answered; a restored draft is checked again when its
-// `check` comes or changes, with no focus or edit; at most `MENTIONS_MAX` chips are checked; a draft's mention whose
+// the composer marks a mention the agent can't read once the check answered, and a check that goes clears the marks; a
+// restored draft is checked again when its `check` comes or changes, with no focus or edit; at most `MENTIONS_MAX`
+// chips are checked; a draft's mention whose
 // subject its type refuses shows as its words; the suggestions' groups come in a fixed order (people and agents, things
 // here, then the others in plugin order) and a late group joins below; a thing's hint says where it comes from; an
 // answer for an older query never shows, from a source that reports directly too, and a changed query cancels its
@@ -70,6 +71,9 @@ async function open(
 		storage: options.draft === undefined ? {} : { [draftKey(DRAFT)]: JSON.stringify(options.draft) },
 	});
 	const sent: Sent[] = [];
+	// Given to the teardown at once, before anything that may fail (a first render throwing, a wait timing out): the page
+	// and its recorders are closed whatever happens next.
+	opened = { page, sent };
 	const set: { check?: (check: ComposerProps["check"]) => void } = {};
 	// The check comes after the composer drew its draft, as a session's composer gets it once the session's worker is
 	// held (`session-composer.tsx`): the draft's chips are asked about when it comes, not as they are drawn.
@@ -91,7 +95,6 @@ async function open(
 	}
 	page.render(<Probe />);
 	await page.screen.findByRole("textbox", { name: "Message" });
-	opened = { page, sent };
 	if (options.draft !== undefined && options.dropped === undefined)
 		await waitFor(() => assert.notEqual(field().textContent, "", "the draft drawn"));
 	set.check?.("check" in options ? options.check : answering);
@@ -179,6 +182,16 @@ describe("a picked mention and the field's edits (phone)", () => {
 		await pick(page, "Secret plan");
 		await shows("[data-message] [data-mention-unavailable]");
 		assert.equal(count("[data-message] [data-mention-unavailable]"), 1, "the open plan unmarked");
+	});
+
+	// Page audit round 2 (transcript-a P9): a check that went (Send withdrawn) left the marks of the last answer.
+	it("a check that goes clears the marks", async () => {
+		const { page, setCheck } = await open(PHONE);
+		await type(page, "@secret");
+		await pick(page, "Secret plan");
+		await shows("[data-message] [data-mention-unavailable]");
+		setCheck(undefined);
+		await waitFor(() => assert.equal(count("[data-message] [data-mention-unavailable]"), 0, "no mark left"));
 	});
 
 	it("a query holds up to two spaces: a name of words completes; words matching nothing show no list", async () => {

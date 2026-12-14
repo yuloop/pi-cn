@@ -1,29 +1,30 @@
 // The folder and file pickers on page stand-ins (`picker.tsx`), inline, over a `Files` the test serves (its answers
-// held back where a case needs an order): a new place never shows under its crumbs the rows of the place before; only
-// the latest pick of a link acts; home is asked once on a home open; a change of language keeps the pages loaded.
+// held back where a case needs an order; its folders through `folder-stand-in.ts`): a new place never shows under its
+// crumbs the rows of the place before; only the latest pick of a link acts; home is read once on a home open; a change
+// of language keeps the rows More added, and More reads the folder no more (page audit round 2, M1). Over
+// a machine's tree (`files-stand-in.ts`; the browser's `picker.test.ts`, ERNDL-1768): the folder picker lists only
+// folders and picks the folder shown; a folder that can't be listed says why, and Retry lists it once it can be; a
+// filter narrows the folders loaded; folders a page at a time (More), and no More past the folders; the file
+// picker lists folders, then files and links, and picks a file by a tap; a start is resolved first (a link, a trailing
+// `/`), so the folder picked is; a link's answer that comes after the picker closed picks nothing, and one that comes
+// after it left the link's place goes nowhere; the path line goes to the folders above; without a start the picker
+// opens at the machine's home.
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { allow, constant, BACKGROUND_CONTEXT as context, type EpochMs, memberNames } from "@earendil-works/p4/v1";
+import { allow, constant, BACKGROUND_CONTEXT as context, memberNames } from "@earendil-works/p4/v1";
 import type { MachineId } from "@earendil-works/p4/v1/environments";
 import { Files } from "@earendil-works/p4/v1/files";
-import { ids } from "@earendil-works/p4/v1/testing";
+import { DESKTOP, ids, PHONE, type Viewport } from "@earendil-works/p4/v1/testing";
 import { type PageStandIns, pageStandIns, type StandIn } from "@earendil-works/p4/v1/testing/page";
 import { waitFor } from "@testing-library/dom";
-import type { FileEntry, FilesPage } from "../contract.ts";
+import { entry, servedFolders } from "../../../test/folder-stand-in.ts";
+import { type FileEntry, FILES_PAGE as PAGE } from "../contract.ts";
 import { FilePickerSheet, FolderPickerSheet } from "../picker.tsx";
+import { FakeFiles, FILES_WORDS } from "./files-stand-in.ts";
 
 const pi = ids.workspace("pi");
 const machine = "m1" as MachineId;
-
-/** Entry `name` of folder `folder`. */
-const entry = (folder: string, name: string, kind: FileEntry["kind"]): FileEntry => ({
-	name,
-	path: `${folder}/${name}`,
-	kind,
-	size: 1,
-	modified: 1 as EpochMs,
-});
 
 /** An answer the test gives when it chooses. */
 type Held<T> = { readonly promise: Promise<T>; answer(value: T): void };
@@ -36,17 +37,17 @@ function held<T>(): Held<T> {
 	return { promise, answer };
 }
 
-/** What the machine answers: home `/h`; each `info` and `entries` by its path (`hold` makes one wait for the test). */
+/** What the machine answers: home `/h`; each `info` and folder's entries by its path (`held` makes one wait). */
 type Machine = {
 	readonly info: Record<string, FileEntry | Held<FileEntry>>;
-	readonly entries: Record<string, FilesPage | Held<FilesPage> | ((after: unknown) => FilesPage)>;
+	readonly entries: Record<string, readonly FileEntry[] | Held<readonly FileEntry[]>>;
 };
 
 /** The calls the machine was asked, `method path` (home: `home`). */
 let asked: string[] = [];
 
-/** `Files` on `machine`, answering as `m` says. */
-function served(m: Machine): StandIn {
+/** `Files` on `machine` and its folders, answering as `m` says. */
+function served(m: Machine): readonly StandIn[] {
 	const refused = async () => {
 		throw new Error("not asked here");
 	};
@@ -56,30 +57,26 @@ function served(m: Machine): StandIn {
 			? (found as Held<T>).promise
 			: Promise.resolve(found as T);
 	};
-	return {
+	const files: StandIn = {
 		serve: (host) =>
 			host.serve(
 				Files,
-				() =>
+				(_params, _principal, _admitted, self) =>
 					({
 						...Object.fromEntries(memberNames(Files).methods.map((name) => [name, refused])),
-						home: async () => {
+						home: self.follow(async () => {
 							asked.push("home");
-							return "/h";
-						},
+							return { value: { kind: "found", home: "/h" }, detach: () => {} };
+						}),
 						info: ({ path }: { readonly path: string }) => {
 							asked.push(`info ${path}`);
 							return answer(m.info[path]);
-						},
-						entries: ({ path, after }: { readonly path: string; readonly after?: unknown }) => {
-							asked.push(`entries ${path}${after === undefined ? "" : " more"}`);
-							const found = m.entries[path];
-							return answer(typeof found === "function" ? found(after) : found);
 						},
 					}) as never,
 				{ admit: () => constant(allow({})) },
 			),
 	};
+	return [files, servedFolders((path) => answer(m.entries[path]), asked)];
 }
 
 /** The crumbs' folder, and the folder picker's Use row's words (none: no Use row). */
@@ -98,7 +95,7 @@ describe("the pickers on stand-ins", () => {
 		page = await pageStandIns(
 			{
 				tree: { workspace: pi, kind: ids.kind("pi.things.pi"), name: "Root" },
-				serve: [served(m)],
+				serve: served(m),
 				builtIns: ["things", ...more],
 			},
 			context,
@@ -115,10 +112,10 @@ describe("the pickers on stand-ins", () => {
 	// Page audit: a move committed the new place's crumbs over the place before's rows until an effect cleared them; a
 	// link answered late (no input's own render) shows it for a frame.
 	it("never shows the place before's rows under a new place's crumbs", { timeout: 15_000 }, async () => {
-		const later = held<FilesPage>();
+		const later = held<readonly FileEntry[]>();
 		await open({
 			info: { "/h/link": entry("/h", "b", "directory") },
-			entries: { "/h": { entries: [entry("/h", "link", "symlink")] }, "/h/b": later },
+			entries: { "/h": [entry("/h", "link", "symlink")], "/h/b": later },
 		});
 		const stale: string[] = [];
 		const observer = new MutationObserver(() => {
@@ -131,7 +128,7 @@ describe("the pickers on stand-ins", () => {
 			);
 			await page.user.click(await page.screen.findByText("link"));
 			await waitFor(() => assert.equal(crumbs(), "/h/b"));
-			later.answer({ entries: [entry("/h/b", "inside.txt", "file")] });
+			later.answer([entry("/h/b", "inside.txt", "file")]);
 			await page.screen.findByText("inside.txt");
 		} finally {
 			observer.disconnect();
@@ -146,7 +143,7 @@ describe("the pickers on stand-ins", () => {
 		const first = held<FileEntry>();
 		await open({
 			info: { "/h/one": first, "/h/two": entry("/h", "two.txt", "file") },
-			entries: { "/h": { entries: [entry("/h", "one", "symlink"), entry("/h", "two", "symlink")] } },
+			entries: { "/h": [entry("/h", "one", "symlink"), entry("/h", "two", "symlink")] },
 		});
 		page.render(<FilePickerSheet frame="inline" machine={machine} onClose={NO_CLOSE} onPick={pick} workspace={pi} />);
 		await page.user.click(await page.screen.findByText("one"));
@@ -160,8 +157,8 @@ describe("the pickers on stand-ins", () => {
 	});
 
 	// Page audit: a home open asked home twice at once, for the crumbs and to resolve the place.
-	it("asks home once on a home open", { timeout: 15_000 }, async () => {
-		await open({ info: {}, entries: { "/h": { entries: [entry("/h", "code", "directory")] } } });
+	it("reads home once on a home open", { timeout: 15_000 }, async () => {
+		await open({ info: {}, entries: { "/h": [entry("/h", "code", "directory")] } });
 		page.render(
 			<FolderPickerSheet frame="inline" machine={machine} onClose={NO_CLOSE} onPick={pick} workspace={pi} />,
 		);
@@ -172,30 +169,244 @@ describe("the pickers on stand-ins", () => {
 	});
 
 	// Page audit: the listing's effect depended on the texts, so a change of language listed the place again from its
-	// first page, dropping the pages More had added.
-	it("keeps the pages loaded across a change of language", { timeout: 15_000 }, async () => {
-		await open(
-			{
-				info: {},
-				entries: {
-					"/h": (after) =>
-						after === undefined
-							? { entries: [entry("/h", "a", "directory")], next: { folder: true, name: "a" } }
-							: { entries: [entry("/h", "b", "directory")] },
-				},
-			},
-			["translations-de"],
-		);
+	// first page, dropping the pages More had added; round 2 (M1): each More read and sorted the whole folder again.
+	it("keeps the rows More added across a change of language, More reading nothing", { timeout: 15_000 }, async () => {
+		const names = Array.from({ length: PAGE + 1 }, (_, at) => `d${String(at).padStart(3, "0")}`);
+		await open({ info: {}, entries: { "/h": names.map((name) => entry("/h", name, "directory")) } }, [
+			"translations-de",
+		]);
 		page.render(
 			<FolderPickerSheet frame="inline" machine={machine} onClose={NO_CLOSE} onPick={pick} workspace={pi} />,
 		);
 		await page.user.click(await page.screen.findByText("More"));
-		await page.screen.findByText("b");
+		const last = names.at(-1)!;
+		await page.screen.findByText(last);
 		page.behavior.setLanguage("de");
 		await waitFor(() => assert.notEqual(use(), "Use ~"));
 		await new Promise((turn) => setTimeout(turn, 50));
-		assert.ok(page.screen.queryByText("a") !== null && page.screen.queryByText("b") !== null);
-		assert.deepEqual(asked, ["home", "entries /h", "entries /h more"]);
+		assert.ok(page.screen.queryByText("d000") !== null && page.screen.queryByText(last) !== null);
+		assert.deepEqual(asked, ["home", "entries /h"], "one read of the folder: More widened the list");
+		assert.deepEqual(page.errors, []);
+	});
+});
+
+/** The tree every case starts from: `/r` with a project, a file and links to both; home `/home/anna`. */
+function tree(): FakeFiles {
+	return new FakeFiles("/home/anna", {
+		"/r/webshop/src": { kind: "directory" },
+		"/r/webshop/package.json": { kind: "file", text: "{}" },
+		"/r/notes.txt": { kind: "file", text: "notes" },
+		"/r/link-to-notes": { kind: "symlink", target: "/r/notes.txt" },
+		"/r/link-to-webshop": { kind: "symlink", target: "/r/webshop" },
+	});
+}
+
+describe("the pickers over a machine's tree", () => {
+	let page: PageStandIns;
+	afterEach(() => page.close(context));
+
+	/** What was picked, in order. */
+	let picked: string[] = [];
+
+	/** A page at `viewport` over `files`, the things plugin beside it. */
+	const open = async (files: FakeFiles, viewport: Viewport = DESKTOP) => {
+		picked = [];
+		page = await pageStandIns(
+			{
+				tree: { workspace: pi, kind: ids.kind("pi.things.pi"), name: "Root" },
+				serve: [files],
+				builtIns: ["things"],
+				facets: [FILES_WORDS],
+				viewport,
+			},
+			context,
+		);
+	};
+
+	/** The `pick` picker, inline, at `start` when given. */
+	const picker = (pick: "folder" | "file", start?: string) => {
+		const Sheet = pick === "folder" ? FolderPickerSheet : FilePickerSheet;
+		return (
+			<Sheet
+				frame="inline"
+				machine={machine}
+				onClose={() => {}}
+				onPick={(path) => void picked.push(path)}
+				workspace={pi}
+				{...(start === undefined ? {} : { start })}
+			/>
+		);
+	};
+
+	/** Waits until the picker shows `folder` listed (`message` names the wait). */
+	const at = (folder: string, message = folder) =>
+		waitFor(() =>
+			assert.ok(document.querySelector(`[data-files-picker-at="${folder}"] [data-files-rows]`) !== null, message),
+		);
+
+	/** The names the picker lists now, in order. */
+	const listed = () =>
+		[...document.querySelectorAll<HTMLElement>("[data-files-entry]")].map((row) => row.dataset.filesEntry);
+
+	/** Waits until the picker lists `names`, in order (`message` names the wait). */
+	const lists = (names: readonly string[], message?: string) =>
+		waitFor(() => assert.deepEqual(listed(), names, message));
+
+	/** Clicks the entry named `name` once it is drawn. */
+	const enter = async (name: string) => {
+		await waitFor(() => assert.ok(document.querySelector(`[data-files-entry="${name}"]`) !== null, name));
+		await page.user.click(document.querySelector<HTMLElement>(`[data-files-entry="${name}"]`)!);
+	};
+
+	// The phone's run stays in the browser (`picker.test.ts`): the sheet's Use visible on a phone.
+	it("the folder picker lists only folders and picks the folder shown (desktop)", async () => {
+		await open(tree());
+		page.render(picker("folder", "/r"));
+		await at("/r");
+		await lists(["webshop"], "no file in the folder picker");
+		await enter("webshop");
+		await at("/r/webshop");
+		await lists(["src"]);
+		await page.user.click(document.querySelector<HTMLElement>("[data-files-use]")!);
+		assert.deepEqual(picked, ["/r/webshop"], "the folder shown is picked");
+		assert.deepEqual(page.errors, []);
+	});
+
+	for (const viewport of [DESKTOP, PHONE]) {
+		it(`a folder that can't be listed says why, and Retry lists it once it can be (${viewport.phone ? "phone" : "desktop"})`, async () => {
+			const files = tree();
+			files.lock("/r/locked", true);
+			await open(files, viewport);
+			page.render(picker("folder", "/r"));
+			await at("/r");
+			await enter("locked");
+			await waitFor(() => assert.ok(document.querySelector("[data-files-failed] [role=alert]") !== null));
+			assert.match(
+				document.querySelector("[data-files-failed] [role=alert]")?.textContent ?? "",
+				/permission denied/,
+			);
+			files.lock("/r/locked", false);
+			await page.user.click(document.querySelector<HTMLElement>("[data-files-retry]")!);
+			await at("/r/locked", "the folder listed after Retry");
+			await lists([]);
+			assert.deepEqual(page.errors, []);
+		});
+	}
+
+	it("the folder picker filters the folders loaded by words", async () => {
+		const files = tree();
+		files.set("/r/website", { kind: "directory" });
+		await open(files);
+		page.render(picker("folder", "/r"));
+		await at("/r");
+		await lists(["webshop", "website"]);
+		await page.user.type(document.querySelector<HTMLElement>("[data-files-filter]")!, "websi");
+		await lists(["website"], "the filter narrows the folders loaded");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("the folder picker reads the folders a page at a time", async () => {
+		const files = tree();
+		const names = Array.from({ length: PAGE + 1 }, (_, n) => `d${String(n).padStart(3, "0")}`);
+		for (const name of names) files.set(`/r/many/${name}`, { kind: "directory" });
+		await open(files);
+		page.render(picker("folder", "/r/many"));
+		await at("/r/many");
+		await lists(names.slice(0, PAGE));
+		await page.user.click(document.querySelector<HTMLElement>("[data-files-more]")!);
+		await lists(names);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("the folder picker shows no More past the folders", async () => {
+		const files = tree();
+		const folders = Array.from({ length: PAGE / 2 }, (_, n) => `d${String(n).padStart(3, "0")}`);
+		for (const name of folders) files.set(`/r/mixed/${name}`, { kind: "directory" });
+		for (let n = 0; n < PAGE; n++) files.set(`/r/mixed/f${String(n).padStart(3, "0")}.txt`, { kind: "file" });
+		await open(files);
+		page.render(picker("folder", "/r/mixed"));
+		await at("/r/mixed");
+		await lists(folders);
+		assert.ok(document.querySelector("[data-files-more]") === null, "no More once the folders ended");
+		assert.deepEqual(page.errors, []);
+	});
+
+	for (const viewport of [DESKTOP, PHONE]) {
+		it(`the file picker lists folders and files and picks a file by a tap (${viewport.phone ? "phone" : "desktop"})`, async () => {
+			await open(tree(), viewport);
+			page.render(picker("file", "/r"));
+			await at("/r");
+			await lists(["webshop", "link-to-notes", "link-to-webshop", "notes.txt"]);
+			await enter("webshop");
+			await at("/r/webshop");
+			await enter("package.json");
+			assert.deepEqual(picked, ["/r/webshop/package.json"], "the file picker picks a file by a tap");
+			assert.deepEqual(page.errors, []);
+		});
+	}
+
+	it("a start is resolved first, so the folder picked is", async () => {
+		await open(tree());
+		page.render(picker("folder", "/r/link-to-webshop/"));
+		await at("/r/webshop", "the folder shown is resolved");
+		await page.user.click(document.querySelector<HTMLElement>("[data-files-use]")!);
+		assert.deepEqual(picked, ["/r/webshop"], "the folder picked is resolved");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("a link's answer that comes after the picker closed picks nothing", async () => {
+		await open(tree());
+		page.render(picker("file", "/r"));
+		await at("/r");
+		// The link's `info` held back until the picker is gone.
+		page.frames.gate("link-to-notes");
+		await enter("link-to-notes");
+		await waitFor(() => assert.ok(page.frames.held().length > 0, "the link's info held back"));
+		page.render(null);
+		page.frames.release();
+		// A listing asked after it is answered after it: once it shows, the late answer has come.
+		page.render(picker("file", "/r"));
+		await at("/r");
+		assert.deepEqual(picked, [], "a late answer picks nothing");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("a link's answer that comes after the picker left its place goes nowhere", async () => {
+		await open(tree());
+		page.render(picker("file", "/r"));
+		await at("/r");
+		// The link's `info` held back while the path line goes up to `/`; the picker keeps the machine's `Files`.
+		page.frames.gate("link-to-webshop");
+		await enter("link-to-webshop");
+		await waitFor(() => assert.ok(page.frames.held().length > 0, "the link's info held back"));
+		await page.user.click(document.querySelector<HTMLElement>('[data-files-crumb="/"]')!);
+		page.frames.release();
+		// `/`'s listing, asked after the link's info, is answered after it: once a place shows, the late answer has come.
+		await waitFor(() => assert.ok(document.querySelector("[data-files-picker-at] [data-files-rows]") !== null));
+		assert.equal(
+			document.querySelector<HTMLElement>("[data-files-picker-at]")?.dataset.filesPickerAt,
+			"/",
+			"a late link answer goes nowhere",
+		);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("the path line goes to the folders above", async () => {
+		await open(tree());
+		page.render(picker("folder", "/r/webshop/src"));
+		await at("/r/webshop/src");
+		await page.user.click(document.querySelector<HTMLElement>('[data-files-crumb="/r/webshop"]')!);
+		await at("/r/webshop");
+		await page.user.click(document.querySelector<HTMLElement>('[data-files-crumb="/r"]')!);
+		await at("/r");
+		await lists(["webshop"]);
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("without a start the picker opens at the machine's home", async () => {
+		await open(tree());
+		page.render(picker("folder"));
+		await at("/home/anna");
 		assert.deepEqual(page.errors, []);
 	});
 });

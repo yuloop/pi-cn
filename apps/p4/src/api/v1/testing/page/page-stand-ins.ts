@@ -12,6 +12,7 @@
 // them all, the last first, so nothing of a page (a lingering hold's timer, a traversal, a media listener, a host)
 // outlives it.
 
+import { inspect } from "node:util";
 import {
 	createHost,
 	followActiveLanguage,
@@ -53,8 +54,10 @@ import { startHistoryOf } from "../../web/route.ts";
 import { DESKTOP, type Viewport } from "../browser.ts";
 import { builtFacet, builtInPlugin } from "../plugin-facet.ts";
 import { ids } from "../test-ids.ts";
+import { begin, currentCase } from "../waits.ts";
 import { WARNING_LINE } from "../warning-line.ts";
 import { type StandInAnswers, type StandInCall, StandInCalls } from "./calls.ts";
+import { recordedLink, type StandInFrames } from "./frames.ts";
 import { StandInMedia } from "./media.ts";
 import {
 	type StandInFacts,
@@ -156,6 +159,11 @@ export type PageStandIns = {
 	 * person's `back` and `forward` are not the page's) and the calls it made, each as it was made.
 	 */
 	readonly log: { readonly moves: readonly Move[]; readonly calls: readonly StandInCall[] };
+	/**
+	 * What the page sent its server, frame by frame, as a socket carries it (holds, releases, calls, follows; from its
+	 * start on), and a gate holding frames back until the test lets them go (`frames.ts`).
+	 */
+	readonly frames: StandInFrames;
 	/** The page's history now: its entries' addresses, the current one's place among them. */
 	readonly history: { readonly index: number; readonly url: string; urls(): readonly string[] };
 	/**
@@ -194,6 +202,12 @@ export async function pageStandIns(options: PageStandInsOptions, context: Contex
 	try {
 		const errors: unknown[] = [];
 		const warnings: string[] = [];
+		// A case that times out prints its page's errors with the waits it began (`../waits.ts`): its teardown's own
+		// check of them is not reported once the case failed (a first render that threw leaves nothing else to read). Noted
+		// for each case that uses the page: the one it starts in, and each case that renders on it (a page opened in a
+		// `beforeEach` belongs to no case until then).
+		const reportErrors = errorsReporter(errors);
+		reportErrors();
 		const renders: Renders = new Map();
 		closers.push(recording(errors, warnings, options.allowWarnings, renders));
 		MEDIA.set({ viewport: options.viewport ?? DESKTOP, colorScheme: options.colorScheme ?? "light" });
@@ -207,7 +221,7 @@ export async function pageStandIns(options: PageStandInsOptions, context: Contex
 			options.defaultApp ?? null,
 		);
 		const calls = new StandInCalls(options.answers ?? NO_ANSWERS);
-		const { server, host } = await hosts(
+		const { server, host, frames } = await hosts(
 			options,
 			{ model, person: personOf(options), calls },
 			errors,
@@ -233,11 +247,15 @@ export async function pageStandIns(options: PageStandInsOptions, context: Contex
 		return {
 			host,
 			server,
-			render: (node) => root.render(page(host, engines, node)),
+			render: (node) => {
+				reportErrors();
+				root.render(page(host, engines, node));
+			},
 			screen: getQueriesForElement(dom.window.document.body),
 			user: userEvent.setup({ document: dom.window.document }),
 			behavior: behaviorOf(model, language),
 			log: { moves: recorded.moves, calls: calls.log },
+			frames,
 			history: historyOf(recorded),
 			errors,
 			warnings,
@@ -314,7 +332,7 @@ async function hosts(
 	errors: unknown[],
 	closers: Closer[],
 	context: Context,
-): Promise<{ readonly server: Host<P4Principal>; readonly host: Host<P4Principal> }> {
+): Promise<{ readonly server: Host<P4Principal>; readonly host: Host<P4Principal>; readonly frames: StandInFrames }> {
 	const onError = (error: HostError) => void errors.push(error);
 	const server = createHost<P4Principal>({ address: Server(), principal: SERVER, principalKey: callerKey, onError });
 	closers.push((ctx) => server.close(ctx));
@@ -327,7 +345,9 @@ async function hosts(
 	throwFailed(await server.load([{ name: standInsPlugin.name, facet: served }], context));
 	const [toServer, fromPage] = memoryLinkPair();
 	server.accept(fromPage, { principal: { kind: "person", person: person.person, name: person.name } }, context);
-	host.connect(toServer, { principal: SERVER }, context);
+	// The page's end records and gates what the page sends (`frames.ts`).
+	const { link, frames } = recordedLink(toServer);
+	host.connect(link, { principal: SERVER }, context);
 	const builtIns = await Promise.all(
 		(options.builtIns ?? []).map((name) => builtFacet(builtInPlugin(name), "web", WEB_MODULES, context)),
 	);
@@ -345,7 +365,7 @@ async function hosts(
 			context,
 		),
 	);
-	return { server, host };
+	return { server, host, frames };
 }
 
 /** The page's React root in `dom`'s body, its errors (uncaught, caught by a boundary, recovered) pushed to `errors`. */
@@ -469,6 +489,50 @@ async function closeAll(closers: Closer[], context: Context): Promise<void> {
 		}
 	}
 	if (failed.length > 0) throw new AggregateError(failed, "pageStandIns: the page's close failed");
+}
+
+/**
+ * Notes `errors` for the case running when it is called (once per case): a case that times out prints them, read then
+ * (`errorsSoFar`). Made here, not in `pageStandIns`, so the case's waits keep the errors alone, never the page (a
+ * closure keeps its scope).
+ */
+function errorsReporter(errors: readonly unknown[]): () => void {
+	const noted = new WeakSet<object>();
+	return () => {
+		const now = currentCase();
+		if (now === undefined || noted.has(now)) return;
+		noted.add(now);
+		begin(errorsSoFar(errors));
+	};
+}
+
+/** What a case that timed out prints of the page's `errors`: how many, each its first line. */
+function errorsSoFar(errors: readonly unknown[]): () => string {
+	return () => {
+		if (errors.length === 0) return "pageStandIns: the page reported no error";
+		const lines = errors.map((error) => `    ${firstLine(error)}`);
+		return `pageStandIns: the page reported ${errors.length === 1 ? "an error" : `${errors.length} errors`}:\n${lines.join("\n")}`;
+	};
+}
+
+/**
+ * One reported error's first line, at most 200 characters: an error's name and message, a text as it is, anything else
+ * (a `console.error`'s arguments, a DOM node among them) inspected one level deep, never serialized whole (a React
+ * node's fiber is circular and large).
+ */
+function firstLine(error: unknown): string {
+	const text =
+		error instanceof Error
+			? `${error.name}: ${error.message}`
+			: typeof error === "string"
+				? error
+				: inspect(error, {
+						depth: 0,
+						breakLength: Number.POSITIVE_INFINITY,
+						customInspect: false,
+						maxStringLength: 200,
+					});
+	return (text.split("\n")[0] ?? "").slice(0, 200);
 }
 
 /** Throws naming the plugins `report` says failed to load. */
