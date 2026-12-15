@@ -126,12 +126,14 @@ kind gets no Share of its own (shared through its place) and that a session's "+
 target-api.md §5). A Settings part's and a status line's `read` names members every reader of the part has (a part never
 shows "Not available" on a Settings face, it draws nothing there). Where the order ends at Settings: [apps.md](apps.md).
 
-**A view whose state lives only in the page** (an HTML page's frame: what the person typed in it, what its script
+**A view whose state lives only in the page** (an HTML widget's frame: what the person typed in it, what its script
 changed) declares `keepMounted: true` among its `views`. A pane grid unmounts a pane's view while another pane of its
 group (on a phone, another view) shows, and mounts it anew when it is back; a kept view is drawn hidden instead, as long
 as its pane is open, and comes back as it was (a hidden frame keeps its document). It costs what the view costs while
 hidden: its holds, its effects, its frame's document and scripts, per open pane. Leave it out for every other view:
-state worth keeping across a switch is a page slot or the view's piece of the address.
+state worth keeping across a switch is a page slot or the view's piece of the address. A known limit: moving the pane to
+another group (a drag, a split's collapse) moves its element, and a browser reloads an iframe that moves, so a kept
+frame starts over then.
 
 ## Holds: read, data, can
 
@@ -258,6 +260,9 @@ const action = useAction(held);
   gives references back and takes them again (StrictMode's replayed mount) finds them (`HELD_LINGER_MS`,
   `HELD_LINGER_CAP` in `src/api/v1/web/held-store.ts`). A call out on a reference (`useAction`'s) counts as a user
   until it settles (`HeldStore.keep`), so neither releases it.
+- A contract whose holding counts lingers not at all: declared `plugin(name).remote(short, declaration, { linger:
+  false })` (a session's `SessionPresence` and `SessionHere`: holding it is being here), a reference no component uses
+  is given back at the turn's end unless taken again in it (StrictMode's replayed mount keeps it); a return asks anew.
 - A hold the host refuses (params its schema refuses, a contract it doesn't know) is reported once, never thrown: the
   hook answers `failed`, the list hooks `failed`.
 
@@ -327,7 +332,10 @@ const remove = (note: NoteId) =>
 
 `run` takes one call at a time. A second call while one is out (a double press, two presses in one turn) answers
 `{ kind: "busy" }` at once and runs nothing. Disabling a control on `action.pending` is for looks only; correctness
-doesn't depend on it.
+doesn't depend on it. A busy answer is reported once per visit (`reportWarning`, as a member read and never used is),
+naming where `run` was called: `p4: <caller>: run answered busy: a call of this visit was still out. A call meant to
+overlap uses action.overlap.` A deliberate single write pressed twice says it once; a call meant to overlap written
+with `run` shows at its first refusal. Tests fail on it unless they allow the page's warnings ([testing.md](testing.md)).
 
 - **`run`, for a deliberate single write:** Save, Delete, Archive, Make, Remove, Sign out, Test. Pressed twice, it
   writes once.
@@ -566,10 +574,13 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
 
 - **The window's top row is the chrome's title bar** (`plugins/chrome/title-bar.tsx`), one per window. In the macOS
   and Windows apps it sits beside the window's controls; in a browser it is an ordinary top row. Never draw a bar of
-  your own: name your screen with `TitleBarTitle { title, subtitle?, icon? }` and put its buttons in
-  `TitleBarItem { slot, children }` (`/v1/web/chrome`). Both render where you declare them, so they keep your
+  your own: name your screen with `TitleBarTitle { title, subtitle?, icon? }` and put each of its buttons in a
+  `TitleBarItem { children }` of its own (`/v1/web/chrome`). Both render where you declare them, so they keep your
   context. The title and its subtitle take any content (a link to another place, a control), not only words. The
-  latest title mounted shows; order your buttons inside one item. Inside a hosted view both render nothing. A page no
+  latest title mounted shows. The bar shows the items in tree order, your frame's before your screen's; what doesn't
+  fit folds into ⋯ from the end, the deepest and last declared first, at both widths: no width checks of your own.
+  Several controls share an item only when they must stay together (they fold as one). Inside a hosted view both
+  render nothing. A page no
   app draws is named in the bar by the chrome already (`TargetTitle`, its Settings by their path): an app and the
   screens it draws name themselves, a view opened alone doesn't. Everything else is content below the bar, clear of the
   window's controls (recipes.md, "I want my screen's title and buttons in the window's title bar"). The bar is on the
@@ -582,7 +593,10 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   panel of your own that reaches the window's top (a drawer, a sheet) pads its content below
   `max(var(--safe-area-inset-top, 0px), calc(var(--titlebar-area-y, 0px) + var(--titlebar-area-height, 0px)))`, so
   the window's buttons never cover it (`plugins/things/sheet-frame.module.css`, the coding app's `.drawer`). The
-  host's own controls (the Radius shell's switcher) don't reach the page yet: nothing keeps clear of them.
+  host's own controls (the Radius shell's switcher) don't reach the page yet: nothing keeps clear of them. A view whose
+  foot keeps its own room to the window's bottom edge marks that element `data-main-foot`, and the chrome's main area
+  leaves out its bottom padding while it holds one, so the two never add up (`plugins/chrome/frame.module.css`; the
+  transcript's `TranscriptDock`).
 - **The viewport picks the form**: `useNarrowViewport()`, below 48rem, a media query known before the first render.
   Never measure a container for it: a narrow desktop pane shows the desktop form, and a look that follows the pane
   uses `@container` (each pane's body is a query container).
@@ -634,8 +648,6 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   `[data-things-confirm-cancel]`, the act `[data-things-confirm-go]`; `plugins/things/row-sheet.tsx`). Phone touch
   targets: at least `var(--semantic-dimension-size-x-large)` (3rem, 48 px); Elanor's `Dropdown` and `SearchableDropdown`
   keep their own trigger and row sizes (32 px field triggers and rows).
-- Controls the page's top view offers only in the phone's View sheet ("This tab") go into `TopBarSlot`; controls for
-  the title bar itself are `TitleBarItem`s. Inside a hosted view both render nothing.
 - A sheet shown at one width only (a phone drawer) is closed with `sheet.close()` when the viewport crosses, so no
   invisible sheet keeps a history entry (`plugins/coding/app-frame.tsx`).
 - Panes: `PaneLayout` (splits and tabs on a desktop, chips on a phone), a host's grid in a stored page slot of its own
@@ -975,14 +987,14 @@ code: "Identity").
 | Ticks decide what is offered | `plugins/things/workspace-settings.tsx` (`Manage`: `held.can.<tick>` per row) |
 | An action's failure in the plugin's words | `plugins/chrome/sign-out.ts`, `plugins/chrome/account-menu.tsx` (`AccountItems`) |
 | The viewport's form; a persisted layout on a stored page slot (`parse` for a recursive shape, `remove` for a denied target) | `plugins/layout/pane-layout.tsx` (`PaneLayout`), `plugins/layout/tree.ts`, `plugins/coding/area-grid.ts` (`Areas`, `parseAreaGrid`), `plugins/coding/session-frame.tsx` |
-| The window's title bar: items rendered where declared, shown in the chrome's bar; a container taking a slot's items | `plugins/chrome/title-bar.tsx`, `plugins/chrome/title-bar-items.tsx`; a screen's items `plugins/coding/main-header.tsx`, the sidebar's and the drawer's slot `plugins/coding/app-frame.tsx` |
+| The window's title bar: items rendered where declared, shown in the chrome's bar in tree order (an inert marker each), what doesn't fit folded into ⋯ (a container per item, moved, never mounted again) | `plugins/chrome/title-bar.tsx`, `plugins/chrome/title-bar-items.tsx`, `plugins/chrome/title-bar-fold.ts`, `plugins/chrome/title-bar-more.tsx`; a screen's items `plugins/coding/main-header.tsx` (`HeaderItem`), the sidebar's control `plugins/coding/app-frame.tsx` |
 | An app's chrome kept mounted (a drawer's `keepMounted`), each part holding what it draws; a sheet closed on widening | `plugins/coding/app-frame.tsx`, `plugins/coding/rail-sections.tsx` (`OwnLevel`, `RowLevel`: a component per open level), `plugins/coding/rail-data.tsx` (`FRAME_LEVELS`) |
 | A list sorted once per change | `plugins/coding/rail-model.ts` (`levelModel`, cached by its held level) |
 | A headless model and dumb views: the rules a pure function of plain inputs, a gathering hook, the look as component tokens over the model, named states as fixtures | `plugins/coding/rail-model.ts`, `rail-data.tsx`, `rail-view.tsx`; `plugins/coding/fixtures/`; apps.md "Built so the look can change" |
 | A mark written once the marks are held | `plugins/transcript/mark-read.ts` (`useMarkRead`) |
 | A sheet stacked over a form's sheet, rendered while its own `useSheet` has it open; a token drawing its own sheet and a token a form places (the folder and file pickers, Browse) | `plugins/files/picker.tsx`, `plugins/coding/project-make.tsx` |
 | Elanor's `Dropdown` and `SearchableDropdown` as they are, a check on the chosen item (`ItemIndicator`); the lists popovers at every width; a form's group against a toolbar's parts; skeletons while loading (for a ghost trigger's text, over a field trigger); the focus handed back after a list | `plugins/providers/model-picker.tsx` (`Group`, the loading triggers, `ModelTrigger`, `LevelTrigger`, `PickModel`, `ModelRow`, `PickLevel`), `plugins/providers/contract.web.ts` (`modelOffer`), `plugins/providers/return-focus.ts` |
-| A state that keeps messages from an answer, said above the composer's field: Elanor's `Notice`, a warning without a × (no model to answer) | `plugins/providers/contract.web.ts` (`useModelNotice`), `plugins/transcript/session-composer.tsx`, `plugins/transcript/composer.tsx` (`state`) |
+| A state that keeps messages from an answer, said above the composer's field: Elanor's `Notice`, a warning without a × (no model to answer) | `plugins/providers/contract.web.ts` (`useModelNotice`), `plugins/transcript/session-composer.tsx` (`StateNotice`), `plugins/transcript/composer.tsx` (`header`) |
 | Browser tests: real visibility (a hit test); a sheet's exact moves | `plugins/chrome/test/page-sheets.test.ts` ("the account sheet leaves nothing shown or hit-testable"), `plugins/chrome/test/history-moves.test.ts` |
 
 ## Don't copy

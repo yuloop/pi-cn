@@ -124,7 +124,8 @@ first apply; a release records none, its code changes by an upgrade).
   model kind); `tools` (the coding tools: read, write, edit, bash, and the file tools' cards); `files` (a machine's
   files from a session: `Files` on the server, the download, page and upload routes, the Files pane and the File pane,
   `FilePreview` and the viewers any plugin adds, `FileViewers`; the composer's attachments, uploaded to the
-  session's uploads folder);
+  session's uploads folder; on a new-session screen held until the first send, then uploaded into the session it
+  makes);
   `terminals` (a session's terminals, kept by the machine's pi-env daemon so programs outlive the page, an apply and a
   restart: `Terminals` and the attach socket on the server, the agents' `terminal__*` tools, the Terminals pane below
   the chat, the running terminals in a machine's Settings);
@@ -152,7 +153,8 @@ first apply; a release records none, its code changes by an upgrade).
   server's machine, in its login shell's environment or pi's auth.json, taken over as sign-ins; a key from a variable
   keeps following it); `shell-env` (the login shell's environment on the server's machine, read and followed as its
   startup files change); `secrets` (encrypted values, startup recovery and the fixed file key
-  custodian); `backup` (backup targets, uploads, restore);
+  custodian, sealed values); `backup` (backup targets, uploads, restore, and what a restore carries over on top of
+  the restored Pi);
   `layout` (the pane grid); `preferences` (versioned personal values and contributed editors); `chrome` (the page's
   frame, the app switcher and the app tiles, `/me`, personal appearance and language); `home` (the home app: a
   fresh Pi's home, the Pi Roam intro, the app tiles and the first-start cards); `host-bridge` (the page's side of the channel to the desktop

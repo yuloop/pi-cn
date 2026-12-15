@@ -1,4 +1,5 @@
-// The providers plugin on the server (target §7, §14, §15): the model provider interface's owner.
+// The providers plugin on the server (target §7, §14, §15): the model provider interface's owner, and the logins a
+// restore carries over (`restore-carry-over.ts`).
 // pi-ai's providers are declared from the built-in list and each loaded at its first use (a sign-in, a request's auth,
 // an account read): the server holds only the providers of its model providers.
 
@@ -20,8 +21,10 @@ import { serveBuiltInKind } from "./model-provider.ts";
 import { accountDefinition, serveModelProviderAccount } from "./model-provider-account.ts";
 import { serveModelProviderModels } from "./model-provider-models.ts";
 import { serveModelProviderStore } from "./model-provider-store.ts";
+import { servePromptCacheTiers } from "./prompt-cache-tiers.ts";
 import { serveProviderCatalog } from "./provider-catalog.ts";
 import { firstByKey } from "./registries.ts";
+import { contributeCarryOver } from "./restore-carry-over.ts";
 import { serveSessionModels } from "./session-models.ts";
 
 export default defineFacet((host, self) => {
@@ -33,7 +36,9 @@ export default defineFacet((host, self) => {
 	serveProviderCatalog(host);
 	serveModelProviderAccount(host);
 	serveModelProviderModels(host);
+	servePromptCacheTiers(host);
 	serveSessionModels(host);
+	contributeCarryOver(host);
 	// The kinds are declared from `BUILT_IN_PROVIDERS` (pinned to pi-ai's providers by a test), each with its type,
 	// loaded once per load of this facet at its first use.
 	const types: ModelProviderType[] = [];

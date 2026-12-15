@@ -1,16 +1,13 @@
 // The transcript's page tests' world on page stand-ins (the browser's probe page, `test/plugins/transcript-probe`): Pi
-// > Team > the sessions a case names, each with its agent thing (`test/agent-stand-in.ts`: the main conversation, idle,
-// no model, its lists set live; its methods answered by the case) and the reader's ticks on it, seen by Anna; their conversations written as Durable would
-// (`test/conversation-stand-in.ts`, the probe's writes); the probe's page facet (its page at `/probe?session=…`: the
-// transcript above the composer, a card for its tool, a renderer for its entry kind) beside the transcript's and the
-// mentions plugin's real page facets; the transcript's scroller sized, so it draws its rows; the models a session gets
-// served, none offered.
+// > Team > the sessions a case names, each with its agent thing (`test/agent-stand-in.ts`: the main conversation alone,
+// idle, no model; its methods answered by the case) and the reader's ticks on it, seen by Anna; their conversations
+// written as Durable would (`test/conversation-stand-in.ts`, the probe's writes); the probe's page facet (its page at
+// `/probe?session=…`: the transcript above the composer, a card for its tool, a renderer for its entry kind) beside the
+// transcript's and the mentions plugin's real page facets; the transcript's scroller sized, so it draws its rows; the
+// models a session gets served, none offered.
 
 import {
-	allow,
 	type Context,
-	constant,
-	ordered,
 	type PersonId,
 	partyKey,
 	type ShareRow,
@@ -18,8 +15,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/p4/v1";
 import type { ExpandedMention } from "@earendil-works/p4/v1/harness";
-import { ListedProvider, type ProviderId, SessionModels } from "@earendil-works/p4/v1/providers";
-import { AgentKind, type SendPart, SessionWorkspace } from "@earendil-works/p4/v1/sessions";
+import { type SendPart, SessionWorkspace } from "@earendil-works/p4/v1/sessions";
 import { ids, type Viewport } from "@earendil-works/p4/v1/testing";
 import {
 	type PageStandIns,
@@ -28,13 +24,12 @@ import {
 	type StandIn,
 	type StandInAnswers,
 	type StandInPlace,
-	type StandInValue,
-	standInRows,
-	standInValue,
 } from "@earendil-works/p4/v1/testing/page";
 import { useRegistry } from "@earendil-works/p4/v1/web";
 import { PageRoot } from "@earendil-works/p4/v1/web/kit";
-import { type AgentsStandIn, agentOf, agentsStandIn } from "../../../test/agent-stand-in.ts";
+import type { ReactNode } from "react";
+import { agentRow, agentsStandIn } from "../../../test/agent-stand-in.ts";
+import { sessionModels } from "../../../test/coding-stand-ins.tsx";
 import {
 	type ConversationStandIn,
 	type ConversationTick,
@@ -65,9 +60,8 @@ export function party(person: PersonId, name: string): ShareRow {
 		by: { kind: "system", as: "maker" },
 		set: "editor",
 		rowHere: true,
-		inherited: null,
-		whenPrivate: null,
 		opens: true,
+		extrasHere: [],
 		owner: false,
 	};
 }
@@ -108,31 +102,6 @@ export function sent(parts: readonly SendPart[]): { readonly text: string; reado
 	return { text, mentions };
 }
 
-/**
- * The models a session gets: the providers `providers` holds (by default none: the composer's "no model"), none listed;
- * its calls recorded and answered by the case.
- */
-export function sessionModels(providers: StandInValue<ProviderId[]> = standInValue<ProviderId[]>([])): StandIn {
-	const listed = standInRows("listed", ordered(ListedProvider, { key: ["provider"] }), []);
-	return {
-		serve: (host, calls) => {
-			listed.serve(host);
-			host.serve(
-				SessionModels,
-				(params, _principal, _admitted, self) => ({
-					complete: constant(true),
-					providers: providers.watch(self),
-					listed: listed.list(self, "listed").value,
-					definition: (args, ctx) =>
-						calls.answer({ contract: SessionModels.name, params, method: "definition", args }, ctx),
-					list: (args, ctx) => calls.answer({ contract: SessionModels.name, params, method: "list", args }, ctx),
-				}),
-				{ admit: () => constant(allow({})) },
-			);
-		},
-	};
-}
-
 /** The page's root, as the page draws it: the probe's page. */
 function Root() {
 	const Page = useRegistry(PageRoot);
@@ -143,10 +112,11 @@ function Root() {
 export type TranscriptWorld = {
 	readonly page: PageStandIns;
 	readonly conversations: ReadonlyMap<WorkspaceId, ConversationStandIn>;
-	/** The sessions' agent things, their lists set live (`test/agent-stand-in.ts`). */
-	readonly agents: AgentsStandIn;
-	/** Draws the probe's page (a case sets up what must see its first render first: a gate, an observer). */
-	show(): void;
+	/**
+	 * Draws the probe's page, and `beside` after it (a case's own reader of the page's holds); a case sets up what must
+	 * see its first render first: a gate, an observer.
+	 */
+	show(beside?: ReactNode): void;
 	/** Closes the page, then the conversations it made. */
 	close(context: Context): Promise<void>;
 };
@@ -167,6 +137,8 @@ export async function transcriptWorld(
 		readonly serve?: readonly StandIn[];
 		/** What `localStorage` holds when the page starts (a page loaded again: the last one's). */
 		readonly storage?: Readonly<Record<string, string>>;
+		/** Holds every session's agent thing loading until it settles. */
+		readonly agentOpens?: Promise<void>;
 	},
 	context: Context,
 ): Promise<TranscriptWorld> {
@@ -179,7 +151,10 @@ export async function transcriptWorld(
 			if (given === undefined) made.push(each);
 			conversations.set(session, each);
 		}
-		const agents = agentsStandIn(options.sessions.map(({ session }) => sessionOf(session)));
+		const agents = agentsStandIn(
+			options.sessions.map(({ session }) => sessionOf(session)),
+			options.agentOpens,
+		);
 		const tree: StandInPlace = {
 			workspace: PI,
 			kind: ids.kind("pi.things.pi"),
@@ -195,15 +170,7 @@ export async function transcriptWorld(
 						kind: SessionWorkspace.name,
 						name,
 						...(people === undefined ? {} : { people }),
-						things: [
-							{
-								thing: agentOf(sessionOf(session)),
-								kind: AgentKind.name,
-								name: "Agents",
-								fixed: true,
-								ticks: ["read", "send", "stop", "configure", "archive"],
-							},
-						],
+						things: [agentRow(sessionOf(session))],
 					})),
 				},
 			],
@@ -233,8 +200,13 @@ export async function transcriptWorld(
 		return {
 			page,
 			conversations,
-			agents,
-			show: () => page.render(<Root />),
+			show: (beside) =>
+				page.render(
+					<>
+						<Root />
+						{beside}
+					</>,
+				),
 			close: async (ctx) => {
 				try {
 					await page.close(ctx);

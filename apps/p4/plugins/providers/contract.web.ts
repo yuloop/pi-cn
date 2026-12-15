@@ -12,6 +12,7 @@ import {
 	type ModelInfo,
 	type PromptCache,
 	type PromptCacheChange,
+	type ProviderId,
 	type ProviderRows,
 	SessionModels,
 } from "./contract.ts";
@@ -24,8 +25,8 @@ const providersWeb = plugin("pi.providers");
 
 /**
  * The model picker's look: `"field"`, Elanor's field triggers in a group, for a form; `"ghost"`, compact ghost triggers
- * as the toolbar's own parts (no group: the toolbar, a flex row such as the composer's footer, lays them out);
- * `"rows"`, settings rows ("Model" and "Thinking", each a row of a `RowList` whose press opens its list).
+ * with no ▾ as the toolbar's own parts (no group: the toolbar, a flex row such as the composer's footer, lays them
+ * out); `"rows"`, settings rows ("Model" and "Thinking", each a row of a `RowList` whose press opens its list).
  */
 export type ModelPickerVariant = "field" | "ghost" | "rows";
 
@@ -65,7 +66,10 @@ export type ModelPickerProps = {
 
 /** What a placing view can do with a picker that can change the choice. */
 export type ModelPickerHandle = {
-	/** Opens the model's list, as a press of its trigger does (its popover). */
+	/**
+	 * Opens the model's list as a press of its trigger does (its popover); on a touch screen as a tap does, its search
+	 * not focused (it would raise the keyboard).
+	 */
 	readonly open: () => void;
 };
 
@@ -86,18 +90,21 @@ export type ModelsRowProps = { readonly models: readonly ModelInfo[]; readonly p
 export const ModelsRow = providersWeb.component<ModelsRowProps>("models-row");
 
 /**
- * What `PromptCacheSettings` takes: a model provider's prompt cache settings, and its `setPromptCache` (none: shown
- * read-only, for a reader without Manage or a part shown read-only).
+ * What `PromptCacheSettings` takes: the model provider (its thing's id), its prompt cache settings, and its
+ * `setPromptCache` (none: shown read-only, for a reader without Manage or a part shown read-only).
  */
 export type PromptCacheSettingsProps = {
+	readonly provider: ProviderId;
 	readonly promptCache: PromptCache;
 	readonly set: ((change: PromptCacheChange, context: Context) => Promise<PromptCache>) | undefined;
 };
 
 /**
- * A model provider's prompt cache settings in its Settings part (`ModelProviderV4`'s `promptCache`): a heading, then
- * "Cache retention  5 minutes ›" (or 1 hour) and the "Keep cache warm" switch, each changed at once; the refusal under
- * them. For the kinds whose models have prompt cache tiers (Anthropic's); any model provider kind's.
+ * A model provider's prompt cache settings in its Settings part (`ModelProviderV4`'s `promptCache`), shown only while
+ * its models have prompt cache tiers (pi-ai's `model.promptCache`, as the server reads them from the provider's
+ * definitions): a heading, then "Cache retention  Short (5 minutes) ›" (pi-ai's tiers, each with the lifetimes its
+ * models give it) and the "Keep cache warm" switch, each changed at once; the refusal under them. Any model provider
+ * kind's Settings part renders it.
  */
 export const PromptCacheSettings = providersWeb.component<PromptCacheSettingsProps>("prompt-cache-settings");
 

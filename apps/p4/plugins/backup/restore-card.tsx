@@ -129,17 +129,32 @@ function Steps({
 	// and its answer, refusal or pending dropped: only the latest pick's backups are offered.
 	const looking = useAction(held);
 	const latestLook = useRef<AbortController | undefined>(undefined);
-	const { run } = action;
+	const { overlap } = action;
 	const [isNew, setIsNew] = useState<boolean>();
 	const [step, setStep] = useState<Step>({ kind: "where" });
 	// Asked once per grant: whether the Pi is new does not change while the card shows (a session made elsewhere is
-	// caught by `restore`, which asks again).
+	// caught by `restore`, which asks again). A read, not a press: one asked again while the last is out (a new grant,
+	// StrictMode's replayed effect) overlaps it (`run` would answer busy), the earlier one aborted at its effect's
+	// cleanup, as the looks are: its call ends at once, before the later one's answer, and its refusal is dropped, so
+	// only the latest read is shown.
 	useEffect(() => {
 		if (manage === undefined) return;
-		void run((ctx) => manage.isNew({}, ctx)).then((asked) => {
-			if (asked.kind === "done") setIsNew(asked.value);
+		const asking = new AbortController();
+		void overlap(async (ctx) => {
+			try {
+				return await manage.isNew({}, withAbortSignal(asking.signal, ctx));
+			} catch (error) {
+				// Overtaken by a later read (aborted: its call ends at once): its refusal is no one's to read, and it
+				// answers `undefined` (no answer), which sets nothing below.
+				if (asking.signal.aborted) return undefined;
+				throw error;
+			}
+		}).then((asked) => {
+			// `undefined`: the read was overtaken (above).
+			if (asked.kind === "done" && asked.value !== undefined) setIsNew(asked.value);
 		});
-	}, [manage, run]);
+		return () => asking.abort();
+	}, [manage, overlap]);
 	if (manage === undefined || isNew !== true) return null;
 	if (progress.kind === "pulling") return <Pulling done={progress.done} manage={manage} total={progress.total} />;
 	if (progress.kind === "staged") return <Restored />;

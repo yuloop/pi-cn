@@ -14,7 +14,7 @@ import {
 	UserEntry,
 } from "@earendil-works/p4/v1";
 import { type InputAuthor, inputDraft } from "@earendil-works/p4/v1/harness";
-import { LiveDoc, ROOT_CONVERSATION_ID, type Tx } from "@earendil-works/p4/v1/worker";
+import { InboxDoc, LiveDoc, ROOT_CONVERSATION_ID, type Tx } from "@earendil-works/p4/v1/worker";
 import type { Harness } from "@earendil-works/pi-durable";
 import { ProbeNote, type TranscriptProbe } from "./contract.ts";
 
@@ -170,6 +170,12 @@ export function probeWrites(durable: (context: Context) => Promise<Harness>, now
 			);
 			return null;
 		},
+		clearQueue: async (_args, ctx) => {
+			const harness = await durable(ctx);
+			for (const item of (await harness.snapshot(InboxDoc, MAIN, ctx))?.items ?? [])
+				await harness.abortSubmission(item.id, ctx, MAIN);
+			return null;
+		},
 		queue: async ({ text, from }, ctx) => {
 			const root = await (await durable(ctx)).root(ctx);
 			await root.submit({ ...inputDraft(from, text, []), whenBusy: "followUp" }, ctx);
@@ -228,13 +234,14 @@ export function probeWrites(durable: (context: Context) => Promise<Harness>, now
 			}, ctx);
 			return null;
 		},
-		slot: async ({ tool, what, status, output }, ctx) => {
+		slot: async ({ tool, what, status, output, thinking, text = "", startedAt }, ctx) => {
 			const id = `call-${now()}`;
 			await (await durable(ctx)).commit(async (tx) => {
 				await tx.appendEntry(AssistantEntry, MAIN, {
-					model: [answer("", now(), [{ id, name: tool, arguments: { what } }])],
+					model: [answer(text, startedAt ?? now(), [{ id, name: tool, arguments: { what } }], thinking)],
 				});
 				const live = await tx.doc(LiveDoc, MAIN);
+				if (startedAt !== undefined) delete live.generation;
 				live.run = { taskId: 1 as never, inputs: [], turns: 1 };
 				live.tools = [{ callId: id, name: tool, status: status as "running", output }];
 			}, ctx);
@@ -267,12 +274,12 @@ export function probeWrites(durable: (context: Context) => Promise<Harness>, now
 			}, ctx);
 			return null;
 		},
-		settle: async ({ toolCall, result: output }, ctx) => {
+		settle: async ({ toolCall, result: output, goesOn = false }, ctx) => {
 			await (await durable(ctx)).commit(async (tx) => {
 				await result(tx, toolCall, output, false);
 				const live = await tx.doc(LiveDoc, MAIN);
 				delete live.tools;
-				delete live.run;
+				if (!goesOn) delete live.run;
 			}, ctx);
 			return null;
 		},

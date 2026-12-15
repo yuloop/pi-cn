@@ -202,24 +202,32 @@ export type ExpandedInput = Static<typeof ExpandedInput>;
 export type DrawnEntry = { readonly kind: string; readonly data: JsonValue };
 
 /**
- * A drawn input's entry data as stored: its author beside the plugin's data, so who sent it reads the same for every
- * input the harness places. A stored format (entries are never migrated): only optional fields may join it.
+ * A drawn input's entry data as stored: the harness's own mark (`harness: "drawn"`: no other plugin's data is taken for
+ * one by its shape), its author beside the plugin's data, so who sent it reads the same for every input the harness
+ * places. A stored format (entries are never migrated): only optional fields may join it.
  */
-type DrawnData = { readonly author: InputAuthor; readonly drawn: JsonValue };
+type DrawnData = { readonly harness: "drawn"; readonly author: InputAuthor; readonly drawn: JsonValue };
 
 /**
  * An input by `author` as Durable takes it: the model's user message (the sender block, then `said`, then each
  * mention's expansion blocks in order) and the entry it is placed as: the harness's input entry (the author, the
  * mentions with their block counts; none: no `mentions` field), or `drawn`'s kind with its data beside the author (no
  * mentions). The one writer of both, so the sender block is always the message's first part and the expansions its
- * last (`saidParts`).
+ * last (`saidParts`). Anyone's but a person's is kept through a Stop (Durable's `onAbort: "keep"`): a subagent's report,
+ * another agent's message or a plugin's news has no sender who could send it again, so a Stop leaves it queued for the
+ * next run; a person's queued input is withdrawn and handed back to them (`AgentConversation.abort`).
  */
 export function inputDraft(
 	author: InputAuthor,
 	said: string,
 	expansions: readonly ExpandedMention[],
 	drawn?: DrawnEntry,
-): { readonly type: "input"; readonly content: Exclude<UserInput, string>; readonly entry: InputEntry } {
+): {
+	readonly type: "input";
+	readonly content: Exclude<UserInput, string>;
+	readonly entry: InputEntry;
+	readonly onAbort?: "keep";
+} {
 	const data: InputData =
 		expansions.length === 0
 			? { author }
@@ -231,7 +239,11 @@ export function inputDraft(
 			? { kind: INPUT_ENTRY, data: data as unknown as InputEntry["data"] }
 			: {
 					kind: drawn.kind,
-					data: { author, drawn: drawn.data } satisfies DrawnData as unknown as InputEntry["data"],
+					data: {
+						harness: "drawn",
+						author,
+						drawn: drawn.data,
+					} satisfies DrawnData as unknown as InputEntry["data"],
 				};
 	return {
 		type: "input",
@@ -241,6 +253,7 @@ export function inputDraft(
 			...expansions.flatMap(({ content }) => content),
 		],
 		entry,
+		...(author.kind === "person" ? {} : { onAbort: "keep" as const }),
 	};
 }
 
@@ -257,23 +270,24 @@ export function inputAuthor(
 }
 
 /**
- * The plugin's data of drawn input `entry` (a committed entry, or a queued input's `entry`: placed with its own kind,
- * `inputDraft`'s `drawn`); `undefined` for any other entry.
+ * Drawn input `entry` (a committed entry, or a queued input's `entry`: placed with its own kind, `inputDraft`'s
+ * `drawn`): its author and the plugin's data; `undefined` for any other entry, the harness's own input among them.
  */
-export function drawnData(
+export function drawnInput(
 	entry: { readonly kind: string; readonly data?: unknown } | undefined,
-): JsonValue | undefined {
-	return drawnOf(entry)?.drawn;
+): { readonly author: InputAuthor; readonly data: JsonValue } | undefined {
+	const drawn = drawnOf(entry);
+	return drawn === undefined ? undefined : { author: drawn.author, data: drawn.drawn };
 }
 
 /** Drawn input `entry`'s stored data (see `DrawnData`); `undefined` for any other entry. */
 function drawnOf(entry: { readonly kind: string; readonly data?: unknown } | undefined): DrawnData | undefined {
 	const data = entry?.data;
-	// Trust boundary: another plugin's entry holds any JSON; an input the harness placed with its kind holds exactly
-	// its author and the plugin's data (`inputDraft`).
+	// Trust boundary: another plugin's entry holds any JSON; the harness's mark says it placed this one (`inputDraft`).
 	if (entry === undefined || entry.kind === INPUT_ENTRY || typeof data !== "object" || data === null) return undefined;
-	if (Array.isArray(data) || !Object.hasOwn(data, "author") || !Object.hasOwn(data, "drawn")) return undefined;
-	return Object.keys(data).length === 2 ? (data as DrawnData) : undefined;
+	return Object.hasOwn(data, "harness") && (data as { harness: unknown }).harness === "drawn"
+		? (data as DrawnData)
+		: undefined;
 }
 
 /**

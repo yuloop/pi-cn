@@ -1448,10 +1448,11 @@ switch changes only the row it writes: where Write comes from elsewhere (a role 
 there) it shows on and is disabled, never an off that changes nothing or takes Edit with it (`switchOf`); one change at
 a time (`action.pending`), a refusal on its `ErrorLine`.
 
-- Draw what the row says (`role`, `from`, `set`, `rowHere`, `inherited`, `whenPrivate`, `by`): the server computes it
-  by the World's rules, so a form never works out roles itself. `by` is who set the deciding row (`ShareSetter`), or for
-  a row an invite link wrote `{ kind: "link", maker }`; `set` the rung that row was set to (above `role` where a thing
-  from above caps it); `whenPrivate` what the party keeps were the place Private (`null` on a thing's list).
+- Draw what the row says (`role`, `from`, `set`, `rowHere`, `by`): the server computes it by the World's rules, so a
+  form never works out roles itself. `by` is who set the deciding row (`ShareSetter`), or for a row an invite link wrote
+  `{ kind: "link", maker }`; `set` the rung that row was set to (above `role` where a thing from above caps it). What a
+  party would have without its own row (`PartyInherited`) and who Private would stop (`usePrivatePreview`) are objects
+  of their own, held only where a sheet shows them.
 - Offer a role on a thing only where its row says `shares` (the reader's per-thing Share, as the write checks).
 - `<Share workspace thing? />` is the built-in one: role menus, Why?, Add people, Invite link, the open links,
   Private.
@@ -1591,15 +1592,15 @@ See: target [§8](target-api.md#8-workspaces-and-their-workspace-kinds).
 ### I want people to move a workspace
 
 A workspace moves with everything below it in one commit: `moveWorkspace({ workspace, to })` on its parent's
-`Workspace`, with Move there and at `to`; `moveReport` (same arguments, nothing written) says first what stops coming
-down. Ids, places, role rows and transcripts stay. On the page, `MoveDialog` picks a destination, shows the report and
+`Workspace`, with Move there and at `to`; `MovePreview { parent, workspace, to }` (held, live, nothing written) says
+first what stops coming down. Ids, places, role rows and transcripts stay. On the page, `MoveDialog` picks a destination, shows the report and
 moves; a row's Move to opens it, on a desktop and a phone alike.
 
 ```ts
 // rc-ops/test/ops.test.ts
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { Workspace, withTicks } from "@earendil-works/p4/v1";
+import { MovePreview, Workspace, withTicks } from "@earendil-works/p4/v1";
 import { Project } from "@earendil-works/p4/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/p4/v1/server";
 
@@ -1611,10 +1612,11 @@ import { makeWorkspace, Things } from "@earendil-works/p4/v1/server";
       return (await makeWorkspace(things, Project, { workspace: pi, name: "Away", input: { folder }, by }, ctx)).workspace;
     });
     const parent = await as(owner, async (ctx) => {
-      const move = withTicks(await ctx.get(Workspace, { workspace: home }), "move")!; // Move on the parent, and at `to`
-      const report = await move.moveReport({ workspace: work, to: away }, ctx); // nothing written
+      // The report, live while held (Move on the parent); nothing written.
+      const preview = await ctx.get(MovePreview, { parent: home, workspace: work, to: away });
       // What comes down from Home now and won't below Away: the notebook and the model provider.
-      assert.deepEqual(report.things.map(({ name }) => name).sort(), ["Faux", "Groceries"]);
+      assert.deepEqual(preview.report.value.things.map(({ name }) => name).sort(), ["Faux", "Groceries"]);
+      const move = withTicks(await ctx.get(Workspace, { workspace: home }), "move")!; // Move on the parent, and at `to`
       await move.moveWorkspace({ workspace: work, to: away }, ctx); // one commit, with everything below it
       const info = (await ctx.get(Workspace, { workspace: work })).info.value;
       return info.present ? info.parent : undefined;
@@ -2174,7 +2176,7 @@ Its agents live in its fixed agent thing; a person with Send there writes to the
 (`/v1/sessions`), one conversation of the session on its worker: `submit({ parts, whenBusy, requestId })` (Send:
 words, and mentions as
 `{ kind: "mention", type, subject, label }`; `whenBusy` how it reaches an agent that is working, `"steer"` at its next
-step or `"followUp"` once its run ended), `abort()` (Stop). The first hold
+step or `"followUp"` once its run ended), `abort()` (Stop), `end({ submission })` (where a queued input stands now). The first hold
 starts the worker.
 
 ```ts
@@ -2346,7 +2348,9 @@ describe("a secret", () => {
   does not become eligible by being installed.
 - Secrets stores authenticated ciphertext and the vault's expected key fingerprint; the file vault stores its one
   32-byte key. A Chord backup carries ciphertext and the fingerprint, not the key. Keep and restore the key file
-  separately.
+  separately; a Pi restored without it adopts the new Pi's vault and drops what it can't read, for good: the owner's
+  choice and a recovery key are planned ([ERNDL-1812](https://linear.app/earendil/issue/ERNDL-1812); target §15, "A
+  restore's carry-over"). Whether a value can't be had here: `valueUnavailable(error)` (`vault-failed` passes on).
 - A successful write promotes pending Things metadata only after its ciphertext exists. Before going live Secrets
   removes abandoned reservations and provisional ciphertext and sweeps encrypted rows with no committed `things.secrets`
   record.
@@ -2854,8 +2858,8 @@ See: target [§18](target-api.md#18-reusing-built-ins); [`testing.md`](testing.m
 ### I want my screen's title and buttons in the window's title bar
 
 The window's top row is the chrome's title bar ([`page.md`](page.md) "Phone and desktop"). Your screen names itself
-with `TitleBarTitle` and puts its buttons there with `TitleBarItem`; both show while the screen is mounted. The hub app
-at the hub itself:
+with `TitleBarTitle` and puts each of its buttons there in a `TitleBarItem`; both show while the screen is mounted. The
+hub app at the hub itself:
 
 ```tsx
 // rc-team/hub-app.tsx
@@ -2867,7 +2871,7 @@ import { TitleBarItem, TitleBarTitle } from "@earendil-works/p4/v1/web/chrome";
 		return (
 			<>
 				<TitleBarTitle title={name} />
-				<TitleBarItem slot="trailing">
+				<TitleBarItem>
 					<Button hierarchy="tertiary" data-team-gear onClick={() => route.go("settings")}>
 						{t("settings")}
 					</Button>
@@ -2878,10 +2882,13 @@ import { TitleBarItem, TitleBarTitle } from "@earendil-works/p4/v1/web/chrome";
 	}
 ```
 
-- `slot`: `"trailing"` at the bar's end, `"leading"` before the title (your app's own controls, a phone's ☰). Which
-  items you give at which width is yours (`useNarrowViewport()`): the coding app's switcher leads on a desktop and sits
-  in its drawer on a phone (`plugins/coding/app-frame.tsx`).
-- Order your buttons inside one item; items of one slot show in mount order. One `TitleBarTitle` per screen.
+- One control per item: the item is what the bar folds. The bar shows the items after the title in tree order, so your
+  frame's come before your screen's, wherever they mounted; when they don't fit, it folds them into ⋯ (a popover, a
+  sheet on a phone) from the end: the deepest and last declared first. Put a screen's most needed button first. Give
+  the same items at both widths: the fold is the bar's. Controls that must stay together (a segmented control) share
+  one item and fold as one. One `TitleBarTitle` per screen.
+- A folded item's own content shows in ⋯ as it shows in the bar; a press of a button or link there closes ⋯ first, but
+  for one opening a popup of its own (`aria-haspopup`).
 - `title` and `subtitle` take any content, not only words: a link to another place (`<a href={links.href(target)}>`,
   `useLinks()`), a control. A Settings screen's title is `SettingsPath` (`/v1/web`): its places are links to their
   Settings.
@@ -2889,7 +2896,8 @@ import { TitleBarItem, TitleBarTitle } from "@earendil-works/p4/v1/web/chrome";
 - The chrome adds its own items (π and the switcher, the statuses, the account) unless your app places them itself
   (`frame: "own"`, [`apps.md`](apps.md) "The chrome around an app").
 
-Test your screen's items where they show: `[data-title-bar] <your hook>`. Where the bar sits in an app's window is the
+Test your screen's items where they show: `[data-title-bar] <your hook>` (folded ones are under
+`[data-title-bar-panel]` while ⋯ is open). Where the bar sits in an app's window is the
 chrome's to test (`plugins/chrome/test/frame.test.ts`).
 
 See: target [§18](target-api.md#18-reusing-built-ins), [§21 "The chrome"](target-api.md#the-chrome).
@@ -3058,7 +3066,9 @@ import { TallyNote } from "./contract.ts";
 
 - One renderer per entry kind: the first in plugin order wins, a second is reported. A kind with none renders its model
   message as a person's message if it carries one, else nothing.
-- The renderer gets `session` and `conversation` beside the entry: it renders inside that conversation's transcript.
+- The renderer gets `entry` (its kind and data), `committed` (the entry as Durable placed it: its id, time and model
+  message; `undefined` while a drawn input is still queued) and `session` and `conversation`: it renders inside that
+  conversation's transcript.
 - To name a thing or a file in it, draw the chip a message draws: `<MessageMention type={thingMentionType(TallyKind).name}
   subject={{ workspace: session, thing }} label={name} />` (`/v1/web/transcript`; `thingMentionType` from
   `/v1/mentions`), never a link of your own.
@@ -3068,7 +3078,7 @@ Test: `apps/p4/plugins/transcript/test/transcript-view.test.ts`, "draws another 
 
 ### I want to put an input in front of a session's agent from server code
 
-A webhook (CI finished), a reminder, a page's send: server code places an input in the session's main conversation
+A webhook (CI finished), a reminder, a widget's send: server code places an input in the session's main conversation
 through the harness's `SessionInputs`, as the server. It starts a run like a person's message (or waits behind the
 running one: `whenBusy`), and the model reads the author's sender block before the text. Give it your own entry kind and
 the transcript draws it as the author's message with your renderer's body:
@@ -3079,6 +3089,7 @@ import { type Ctx, type P4Principal, type SessionId } from "@earendil-works/p4/v
 import { SessionInputs } from "@earendil-works/p4/v1/harness";
 import { type ServerRuntime } from "@earendil-works/p4/v1/server";
 import { CiRun } from "./contract.ts"; // ciPlugin.entry<{ status: string; url: string }>("run")
+import { ciPlugin } from "./plugin.ts";
 
 /** Tells session `session`'s agent that a CI run ended. */
 export async function told(
@@ -3090,7 +3101,7 @@ export async function told(
   await runtime.value.host.root(async (root) =>
     (await root.get(SessionInputs, { session })).submit({
       text: `CI ${run.status}: ${run.url}`,
-      author: { kind: "plugin", plugin: "acme.ci", name: "CI" },   // a person only from their own signed-in call
+      author: { kind: "plugin", plugin: ciPlugin.name, name: "CI" },  // a person only from their own signed-in call
       entry: { kind: CiRun.kind, data: { status: run.status, url: run.url } },
       requestId: run.deliveryId,                                    // a retried webhook is placed once
       whenBusy: "steer",
@@ -3233,6 +3244,9 @@ function CountIt({ insert, focus }: ComposerButtonProps) {
 ```
 
 - On a phone a row shows two buttons and puts the rest in More: keep a button one icon or a short word.
+- A new-session screen's composer takes every slot too, before any session exists (`where` has no `session`): a
+  button that needs one draws nothing there (`where.session === undefined ? null : …`). Files attached there are held
+  until the first send and uploaded then, through the `attach` parts rendered for the session it made (`FilesAtSend`).
 - `insert` takes text or words and mention chips (`ComposerSegment`); a completion at a typed character is the
   `suggestions` slot (`{ kind: "text", title, source }` inserts text, `{ kind: "mentions", types }` mention chips).
 

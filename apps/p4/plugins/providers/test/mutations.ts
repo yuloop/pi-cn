@@ -150,7 +150,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "activation removes unselected credentials (the secrets plugin's keepOnly)",
 		file: "plugins/secrets/server.ts",
-		find: "if (token !== kept) await removeValue(things, values, { token, thing }, context);",
+		find: "if (!kept.has(token)) await removeValue(things, values, { token, thing }, context);",
 		replace: "void kept;",
 		tests: [`${P}/test/model-provider-store.test.ts`],
 		fails: "activation retained an unused credential",
@@ -715,8 +715,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "an idle conversation is warmed only where it is top-level",
 		file: `${P}/cache-warming.ts`,
-		find: "if (!running && !(await topLevel(api, context))) return undefined;",
-		replace: "",
+		find: "if (!top || run.entryAt + run.delayMs",
+		replace: "if (run.entryAt + run.delayMs",
 		tests: [`${P}/test/cache-warming.test.ts`],
 		fails: "a refresh sent although it idles where it isn't top-level (a subagent's)",
 	},

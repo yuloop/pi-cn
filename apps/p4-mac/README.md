@@ -1,8 +1,9 @@
 # Pi for macOS (p4)
 
-The macOS app of p4: native windows that show the page of the p4 running on this Mac, each signed in as its
-owner, with the window buttons floating over the page and the page told where they are (its safe areas); File > New Pi
-Window opens another. The plan and the decisions are in ERNDL-1084 ("macOS app: skeleton"). SwiftUI with SwiftUI's
+The macOS app of p4: native windows that show the page of a Pi running on this Mac, each signed in as its owner, with
+the window buttons and the Pi switcher floating over the page and the page told where they are (its safe areas); File >
+New Window opens another, the switcher switches a window to another of this Mac's Pis. The plan and the decisions are
+in ERNDL-1084 ("macOS app: skeleton") and, for several Pis, ERNDL-1693. SwiftUI with SwiftUI's
 `WebView`, macOS 26.2 or newer (the first with WebKit 26.2, whose Navigation API p4's page needs), Apple Silicon
 only.
 
@@ -17,13 +18,16 @@ xcodebuild -scheme Pi -derivedDataPath build/dd build      # build/dd/Build/Prod
 open build/dd/Build/Products/Debug/Pi.app
 ```
 
-Or `make run`: it builds the app, starts the default Pi from this checkout unless it runs (`make run DIR=<path>`: a
-Pi in that directory) and runs the app in the foreground; `make stop` stops the Pi. Or `open Pi.xcodeproj` and run.
-The app shows the default Pi (its data directory `~/Library/Application Support/Pi/Pis/default`, where `p4` on macOS keeps it: `packages/env/docs/paths.md`; no
-variable moves it); another one with `-PiDataDirectory <path>` (the data directory `p4 --dir` names) as a launch
-argument or `defaults write com.earendil.pi.dev PiDataDirectory <path>`. A Debug build carries no runtime and starts no
-Pi: while none answers, it waits, and its window says to start one with `p4`. The packaged app starts its own
-("Starting the Pi", below).
+Or `make run`: it builds the app, starts the default Pi from this checkout unless it runs and runs the app in the
+foreground; `make run PI=<name>` starts the Pi of that name instead, which the window's switcher lists; `make stop`
+stops the Pi. Or `open Pi.xcodeproj` and run. A new window shows the default Pi (its data directory
+`~/Library/Application Support/Pi/Pis/default`, where `p4` on macOS keeps it: `packages/env/docs/paths.md`; no
+variable moves it); the window's switcher, File › New Window for Pi and the Dock's menu list this Mac's other Pis, as
+`p4 list --json` gives them ("Several Pis", below). To show the Pis of another home, launch the app with
+`CFFIXED_USER_HOME=<home>`: every p4 the app runs gets its home folder as `HOME`. A Debug build carries no runtime and
+starts no Pi: while none answers, it waits, and its window says to start one with `p4`. It lists the Pis with its
+checkout's p4, from source (after `npm ci --ignore-scripts && npm run build` at the root), on the first Node on the
+login shell's `PATH`, else Homebrew's. The packaged app starts its own default Pi ("Starting the Pi", below).
 
 ## Test
 
@@ -39,15 +43,18 @@ xcrun swift-format lint --strict -r PiKit App UITests AppTests scripts   # the S
 xcrun swift-format format -i -r PiKit App UITests AppTests scripts         # applies the format
 ```
 
-The UI tests start their own p4 from this checkout's source, one per test class (`UITests/Support/P4.swift`; after
-`npm ci --ignore-scripts && npm run build` at the root), on the Node `P4_NODE` names, else Homebrew's: the tests'
-runner has launchd's `PATH`. Give it to xcodebuild as `TEST_RUNNER_P4_NODE=<path>` in its environment, to ⌘U as
-`P4_NODE` in the scheme's or the test plan's environment. Each p4 runs in a home of its own, `/tmp/p4ui-XXXX`, and the
-app is launched with it (`CFFIXED_USER_HOME`), so it shows that p4's default Pi; user defaults do not follow it, so the
-tests refuse a stored `PiDataDirectory`. p4 ends with the tests' runner, also when the run is interrupted or killed;
-the runner is unsandboxed for that (`Config/UITestRunner.entitlements`). The test plan (`TestPlans/UITests.xctestplan`)
-gives each test 5 minutes. One UI-test run at a time: a second one at once fails (the screen, automation mode) and
-leaves nothing behind.
+The UI tests start their own p4 from this checkout's source, one per test class (`UITests/Support/P4.swift`; after `npm
+ci --ignore-scripts && npm run build` at the root), on the Node `P4_NODE` names, else Homebrew's: the tests' runner has
+launchd's `PATH`. Give it to xcodebuild as `TEST_RUNNER_P4_NODE=<path>` in its environment, to ⌘U as `P4_NODE` in the
+scheme's or the test plan's environment. Each p4 runs in a home of its own, `/tmp/p4ui-XXXX`, with the Pis the class
+names (`P4.start(pis:)`: the default Pi and `dev`), and the app is launched with it (`CFFIXED_USER_HOME`), so it shows
+and lists that home's Pis. p4 ends with the tests' runner, also when the run is interrupted or killed; the runner is
+unsandboxed for that (`Config/UITestRunner.entitlements`). The test plan (`TestPlans/UITests.xctestplan`) gives each
+test 5 minutes. One UI-test run at a time: a second one at once fails (the screen, automation mode) and leaves nothing
+behind. Not in the UI tests: windows coming back on their Pis after a quit (SwiftUI's state restoration). The tests
+launch the app with `-ApplePersistenceIgnoreState YES`, which restores nothing, so they never write the saved state of
+the dev app's bundle id, which a person's own dev build shares; the window's value is `PiWindowValueTests`', the
+restoration itself checked by hand.
 
 A run ended mid-test can leave testmanagerd (XCTest's per-user daemon) not answering: the next run fails with "Timed
 out … while initiating control session with daemon" or "The test runner hung before establishing connection". Once no
@@ -184,7 +191,7 @@ the fallback. A Debug build carries no payload and shows the checkout's p4, as b
 
 ## Starting the Pi
 
-The packaged app starts the Pi it shows when none runs (ERNDL-1198, part A), as an explicit table of its own
+The packaged app starts the default Pi when none runs (named Pis listed, never started), as an explicit table of its own
 (`LocalPiState.swift`, run by `LocalPi.swift`) beside the window's, which it leaves as it is: that table is shared with
 the Windows app, and a start is the Pi's, which all its windows share.
 
@@ -204,10 +211,11 @@ the Windows app, and a start is the Pi's, which all its windows share.
 - **How.** A running Pi is used as it is. Otherwise the app copies its own payload (`copyRuntime` into
   `~/Library/Application Support/Pi/Runtime/<key>/`, reused while the build is the same; `Current`, backups and pruning
   are the copies' lifecycle, ERNDL-1385), runs the copy's Node once (macOS checks a new executable at its first run),
-  and runs the copy's `p4 start`: without `--dir` for the default Pi, as a person's `p4` starts it, with it for a
-  `PiDataDirectory`. It runs in the login shell's environment (`LoginEnvironment.swift`: the agent's tools find what the
-  person's Terminal finds), read while the runtime is copied, from the home folder; its output, which carries an owner
-  link, is never read. `p4 start` waits for a Pi that is starting and leaves a supervisor that runs in charge. The
+  and runs the copy's `p4 start` for the default Pi, as a person's `p4` starts it. It runs in the login shell's
+  environment (`LoginEnvironment.swift`: the agent's tools find what the person's Terminal finds), read while the
+  runtime is copied, with the app's home folder as `HOME`, from the home folder; its output, which carries an owner
+  link, is never read. The copy is made once per run and shared with the p4 that lists this Mac's Pis
+  (`RuntimeCopies.swift`). `p4 start` waits for a Pi that is starting and leaves a supervisor that runs in charge. The
   supervisor has a session of its own, so the Pi outlives the app's quit. Every program it runs is bounded, in a process
   group of its own that a deadline ends whole (`ChildProcess.swift`).
 - **What the window shows.** While it waits for the Pi, its cover says the step (moving, setting up, starting); a failed
@@ -218,17 +226,17 @@ the Windows app, and a start is the Pi's, which all its windows share.
 
 `AppTests/LaunchTests.swift` checks it end to end on the packaged app (the `PackagedApp` test plan, which
 `package-app.sh` runs; it takes the screen, as the UI tests do): launched in a home of its own,
-`/private/tmp/p4app-XXXX` (`CFFIXED_USER_HOME`), on a data directory there, the app copies its runtime into that home,
-starts p4 from the copy and shows the page; the Pi outlives its ⌘Q; the next launch uses it (its log says it attached).
-It prints how long each step took. When the test ends, also when its run is interrupted or killed, a wrapper kills that
-home's own processes (the app, the Pi running from the copy) and removes it (`AppTests/Support/PackagedApp.swift`); it
-keeps the home, and the test fails, when a launch under way never brought its app or the lookup of the processes failed,
-as they may still come or run. It refuses to run while another app with the bundle id of the app under test runs (a
-Debug build, another packaged one): the launch would end it or fail. XCTest points the app's `DYLD_FRAMEWORK_PATH` and
-`DYLD_LIBRARY_PATH` at the test products, which an ad hoc app without the hardened runtime honours: the test empties
-both, and runs in derived data of its own (`build/apptests`), with no Debug products. A window off screen (another app
-in full screen) shows no page, as WebKit draws nothing there: the wait fails, with the app's log, the Pi's server log
-and a screenshot attached.
+`/private/tmp/p4app-XXXX` (`CFFIXED_USER_HOME`), whose default Pi is the one it starts, the app copies its runtime into
+that home, starts p4 from the copy and shows the page; the Pi outlives its ⌘Q; the next launch uses it (its log says it
+attached). It prints how long each step took. When the test ends, also when its run is interrupted or killed, a wrapper
+kills that home's own processes (the app, the Pi running from the copy) and removes it
+(`AppTests/Support/PackagedApp.swift`); it keeps the home, and the test fails, when a launch under way never brought its
+app or the lookup of the processes failed, as they may still come or run. It refuses to run while another app with the
+bundle id of the app under test runs (a Debug build, another packaged one): the launch would end it or fail. XCTest
+points the app's `DYLD_FRAMEWORK_PATH` and `DYLD_LIBRARY_PATH` at the test products, which an ad hoc app without the
+hardened runtime honours: the test empties both, and runs in derived data of its own (`build/apptests`), with no Debug
+products. A window off screen (another app in full screen) shows no page, as WebKit draws nothing there: the wait fails,
+with the app's log, the Pi's server log and a screenshot attached.
 
 ## CI
 
@@ -403,7 +411,48 @@ extended attribute holding a code signature makes no delta at all (only Mach-O f
 `publish.sh` against it, and `scripts/test/publish-pieces.sh` runs `publish-pieces.sh`, which publishes Pi Roam's pieces
 (`publish-roam`), against it too.
 
+## Several Pis
+
+Each window shows one Pi and can be switched to another in place:
+
+- **The directory of Pis** (`PiDirectory.swift`, which the app's delegate owns and the windows read from the
+  environment): its sources' Pis (`Pi.swift`: an identity, a state, routes best first), merged by identity. One source
+  now, This Mac (`ThisMacSource.swift`): `p4 list --json` run by the app's p4 (`P4Command.swift`: a Release app's
+  runtime copy, a Debug build's checkout), its answer read as wire input; the default Pi always listed, the one the app
+  starts. When it refreshes is an explicit table (`PiDirectoryState.swift`): nothing before the launch's steps ended
+  (the move to Applications), then every source at once; after, the app becoming active, any menu opening (AppKit tells
+  no more than that a menu began tracking), the Dock's menu, the end of the app's own start and an ask
+  (`RefreshPisAction` in the environment: a window whose Pi stopped answering asks once per wait). One run per source at
+  a time, a request meanwhile one more after it; no timer.
+- **The window** (`PiWindow.swift`): its value, the window's UUID and its Pi's identity, which SwiftUI restores at
+  relaunch; the page of its Pi (`PiPage.swift`) made anew for each Pi it switches to, the page before dropped; the route
+  it last showed of each Pi kept in memory, loaded when it comes back; its title the Pi's name, hidden in the bar. A
+  page reaches its Pi through the connection of the Pi's best route (`PiConnection.swift`: the command channel for this
+  Mac's Pis). The app's open windows (`OpenWindows.swift`, values only) and `openPi` (`OpenPiAction.swift`) open a Pi in
+  a new window, or bring forward the window showing it.
+- **The menus**: one SwiftUI view of the Pis (`PiMenuContent.swift`: a section per source, a line while it loads or
+  failed, each Pi's state dot and name) in the switcher (`PiSwitcher.swift`: a menu in the title bar after the window
+  buttons, the window's Pi checked; the page gets it as the region `pi-switcher`, its titlebar area after it), in File › New
+  Window for Pi (`PiCommands.swift`, beside New Window ⌘N, on the front window's Pi) and in the Dock's menu
+  (`NSHostingMenu` from the delegate: a pick brings forward a window showing the Pi, else opens one). ⌥ held as a Pi is
+  picked opens it in a new window, read from the pick's own event (`NSApp.currentEvent`). A Pi's dot
+  (`PiStateDot.swift`) is solid and told by its colour: green while it runs, also while it starts (then pulsing in the
+  switcher, steady with Reduce Motion on and in the menus), amber while it does not answer, grey while it is stopped or
+  unknown; VoiceOver says its state's words, which tell starting from running.
+- **The cover** of a window waiting for a named Pi says what the directory says of it (`WindowCover.swift`): starting,
+  not running with the command that starts it (`p4 --pi dev`) and Copy, not answering, no longer on this Mac. The
+  default Pi's cover says where the app's start of it is.
+
 ## Known limits
+
+- A page switched away from ends with its requests to its Pi, each bounded: within 5 s. A silent Pi keeps a model and an
+  empty page that long; a Pi that answers its socket but not HTTP keeps its small sign-in page's process (about 30 MB)
+  that long. One waiting for another window's sign-in goes at once: the windows of a Pi share one sign-in in flight
+  (`SignInFlight.swift`); the page that posts it stays until its post ends.
+- The app starts only the default Pi; a stopped named Pi's cover shows the command that starts it.
+- The directory knows a Pi changed only at its refreshes (the app becoming active, a menu opening, its own start, a
+  window whose Pi stopped answering): a Pi started or stopped in Terminal while the app stays in front shows at the
+  next of them.
 
 - The app reaches a Pi whose socket path (`<data directory>/server.sock`) is at most 252 bytes, the longest a socket
   address on macOS holds (`LocalSocket.swift`); p4 binds a longer one through a short link, which the app does not
@@ -422,8 +471,12 @@ extended attribute holding a code signature makes no delta at all (only Mach-O f
   (it is asked as the pointer moves, and answers within a frame): a press right as the pointer arrives goes to the page,
   and the window does not move. The answer is a frame and its way to the app old: a control the page paints in that time
   under a resting pointer can lose a press to a drag. While the page is covered, the whole bar drags the window.
-- The toolbar's flexible space, which makes the bar 52 points tall, takes right-clicks across the middle of the bar:
-  the page gets no context menu there.
+- The window has no toolbar, for the smaller corner macOS gives such a window. The app lays out the title bar itself
+  (`TitleBarLayout.swift`): it makes it 52 points tall, centres the window buttons in it and hosts the switcher after
+  them, again each time AppKit lays the title bar out. That relies on the title bar's view structure, which AppKit does
+  not document: a macOS that changes it leaves the buttons at AppKit's place, 16 points from the top, and the switcher
+  out of the window. In full screen the bar with the window buttons and the switcher shows only while the menu bar
+  does.
 - In full screen with the transparent bar, the bar's window lies over the page's top bar: the app passes its presses
   and scrolls on to the page, but neither the pointer's moves (WebKit drops a move made for its window while another
   window is under the pointer), so the page's top bar shows no hover, tooltip or cursor of its own there, nor gestures
@@ -439,7 +492,8 @@ extended attribute holding a code signature makes no delta at all (only Mach-O f
   the root. The tests mirror the areas, plus `Support/` (helpers several test files share) and `Scripts/` (tests of
   `scripts/`). The files that need no UI (`SafeAreas.swift`, `WindowState.swift`, `HostBridgeWire.swift`,
   `BridgeOutbox.swift`, `PagePointer.swift`, `ChildProcess.swift`, `CommandChannel.swift`, `LocalSocket.swift`,
-  `LocalPiState.swift`, `LoginEnvironment.swift`, `PiChoice.swift`, `PiDataStore.swift`, `Quarantine.swift`,
+  `LocalPiState.swift`, `LoginEnvironment.swift`, `Pi.swift`, `PiConnection.swift`, `PiDataStore.swift`,
+  `PiDirectoryState.swift`, `Quarantine.swift`,
   `Runtime.swift`, `AppLocation.swift`, `Relaunch.swift`, `UpdateMachine.swift`, `Logger+Pi.swift`) import no AppKit,
   WebKit, SwiftUI or Sparkle and stay nonisolated, a rule reviews hold. The window's states (`WindowState.swift`) are
   ERNDL-1474's "The window's states" with ERNDL-1185's recovery, shared with the Windows app and checked against the
@@ -453,5 +507,5 @@ extended attribute holding a code signature makes no delta at all (only Mach-O f
 - The bundle identifier is `com.earendil.pi.dev`, so it never collides with an installed app (`com.earendil.pi`).
 - **Debug › Full-Screen Bar** switches how the bar with the window buttons behaves over a full-screen window, kept as
   the user default `fullScreenBar`: `transparent` (the default; the page keeps its top bar in the bar's row, the app
-  passes the clicks and scrolls there on to the page; hiding the bar's background is the one use of a macOS internal, a
+  passes the clicks and scrolls there on to the page; hiding the bar's background uses a macOS internal, a
   view's class name) or `opaque` (macOS's own bar, public API only; the page gets its height as its top inset).

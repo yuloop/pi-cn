@@ -13,7 +13,7 @@ import { type ConversationId, ROOT_CONVERSATION_ID } from "@earendil-works/p4/v1
 import {
 	ConversationKey,
 	conversationKey,
-	drawnData,
+	drawnInput,
 	type ExpandedMention,
 	INPUT_ENTRY,
 	InputAuthor,
@@ -87,6 +87,17 @@ describe("an input's draft", () => {
 			},
 			"the draft: the sender block, the text, a pi.harness.input entry",
 		);
+	});
+
+	it("is kept through a Stop for anyone but a person: nobody could send it again", () => {
+		const person = inputDraft({ kind: "person", person: ids.person("p1"), name: "Anna" }, "hi", []);
+		const report = inputDraft(
+			{ kind: "subagent", conversation: ids.conversation("3"), name: "reviewer", outcome: "answered" },
+			"done",
+			[],
+		);
+		const news = inputDraft({ kind: "plugin", plugin: ids.plugin("acme.ci"), name: "CI" }, "CI passed", []);
+		assert.deepEqual([person.onAbort, report.onAbort, news.onAbort], [undefined, "keep", "keep"]);
 	});
 
 	it("places each mention's expansion after the said text, in order, and stores its place and block count", () => {
@@ -193,20 +204,20 @@ describe("reading an input", () => {
 
 	it("takes a drawn input apart: the author the harness keeps, the plugin's data; another plugin's entry is none", () => {
 		const author = { kind: "person", person: ids.person("p1"), name: "Anna" } as const;
-		const { content, entry } = inputDraft(author, "<page-send>{}</page-send>", [], {
-			kind: "pi.html-pages.send",
+		const { content, entry } = inputDraft(author, "<widget-send>{}</widget-send>", [], {
+			kind: "pi.html-widgets.send",
 			data: { page: "pg", json: "{}" },
 		});
 		assert.deepEqual(entry, {
-			kind: "pi.html-pages.send",
-			data: { author, drawn: { page: "pg", json: "{}" } },
+			kind: "pi.html-widgets.send",
+			data: { harness: "drawn", author, drawn: { page: "pg", json: "{}" } },
 		});
-		assert.deepEqual([inputAuthor(entry), drawnData(entry)], [author, { page: "pg", json: "{}" }]);
-		assert.deepEqual(saidParts(content, entry), [{ type: "text", text: "<page-send>{}</page-send>" }]);
-		// A plugin's own entry that only looks like one (another field beside them) is no drawn input.
-		const lookalike = { kind: "chat.mention", data: { author, drawn: {}, more: 1 } };
-		assert.deepEqual([inputAuthor(lookalike), drawnData(lookalike)], [undefined, undefined]);
-		assert.equal(drawnData(inputDraft(author, "hi", []).entry), undefined, "the harness's own input draws nothing");
+		assert.deepEqual([inputAuthor(entry), drawnInput(entry)], [author, { author, data: { page: "pg", json: "{}" } }]);
+		assert.deepEqual(saidParts(content, entry), [{ type: "text", text: "<widget-send>{}</widget-send>" }]);
+		// A plugin's own entry with the same fields but no harness mark is no drawn input.
+		const lookalike = { kind: "chat.mention", data: { author, drawn: {} } };
+		assert.deepEqual([inputAuthor(lookalike), drawnInput(lookalike)], [undefined, undefined]);
+		assert.equal(drawnInput(inputDraft(author, "hi", []).entry), undefined, "the harness's own input draws nothing");
 	});
 
 	it("drops the sender block by position: words a person typed that look like one stay theirs", () => {

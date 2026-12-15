@@ -130,8 +130,9 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   stops: `ServerRuntime.supervised` says which (the server has its supervisor's IPC channel), and the owner's Restart on
   the Plugins page (`pi.control.plugins`' `restart()`) is offered and accepted only where it is true. Each start first
   takes the data staged to replace the Pi's (`stagedDir`): once marked complete (`completeStaged`, written last) each
-  staged entry (`server/`, `workers/`) replaces its namesake; unmarked staged data is dropped, so a restore cut off
-  leaves the Pi as it was. The backup's restore uses it (`plugins/backup/onboarding.ts`).
+  staged entry (`server/`, `workers/`, a restore's carry-over file) replaces its namesake; unmarked staged data is
+  dropped, so a restore cut off leaves the Pi as it was. The backup's restore uses it (`plugins/backup/onboarding.ts`,
+  its carry-over `plugins/backup/carry-over.ts`).
 
 A command is a plugin's contribution, never the base's (the control plugin's):
 
@@ -168,7 +169,11 @@ contribute(host, controlPlugin.id("stop"), (self) => {
   link (closed by the server) again within 60 s of the last", so a worker that loses every link does not restart in a
   loop (Chord's workers follow the same rule). A reload the loss interrupts is listed `failed` with that reason: the
   next worker runs the new code, but the apply did not reach this one. A link lost before `ready` is a failed start; a
-  non-zero exit after the worker's own close is a crash. A loss the runner hears once it closes arms nothing.
+  non-zero exit after the worker's own close is a crash. A server's close stops every worker, starting or running: it
+  ends the route's context, each start's, before it closes the workers' links, so that close is a stop (a clean exit,
+  or a crash when the worker's own close fails), never a lost link or a failed start. A loss the runner hears once its
+  object ended (a reload of the runner plugin, a server's close) arms and reports nothing; from that end it also refuses
+  new starts.
 - **The worker** takes its session's `processLock` before it opens its store, so a successor waits for the previous
   worker's exit. Its heartbeat closes its link to the server only after 5 minutes of silence (`SERVER_SILENCE_MS`,
   `src/worker.ts`), not Chord's 30 s: the link is IPC on the same machine, so a server that is gone is seen at once

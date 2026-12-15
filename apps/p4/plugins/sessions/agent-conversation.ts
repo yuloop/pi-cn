@@ -23,7 +23,7 @@ import { MENTIONS_MAX, type MentionPart } from "@earendil-works/p4/v1/mentions";
 import { admitBySessionAccess, type Conversation, type ConversationView } from "@earendil-works/p4/v1/worker";
 import { type OpenHarness, SessionHarness } from "@earendil-works/p4/v1/worker/harness";
 import { Expansion } from "@earendil-works/p4/v1/worker/mentions";
-import type { InboxItem, InboxState } from "@earendil-works/pi-durable";
+import type { InboxItem, InboxState, SubmissionId } from "@earendil-works/pi-durable";
 import { AgentConversation, type EntriesQuery, type ImageRef, SAID_MAX, type SendPart } from "./contract.ts";
 import { entryContent, imageBytes, shownEntry, viewMapper } from "./image-references.ts";
 import { messages } from "./messages.ts";
@@ -131,6 +131,19 @@ export function serveAgentConversation(host: FacetHost<P4Principal>): void {
 					const { harness: found } = await open(ctx);
 					const result = await found.durable.abortSubmission(queued.id, ctx, id);
 					return result === "aborted" ? "withdrawn" : "gone";
+				},
+				// Where `submission` (an input of this conversation) stands now, from its record: answered at once (the page
+				// asks once it saw the input leave the queue). It tells no more than that, so anyone with Send may ask.
+				end: async ({ submission }, ctx) => {
+					const { harness: found } = await open(ctx);
+					// Schema-checked: an id Durable's submissions may hold (a number; `submission` answers none for no input).
+					const record = await (await found.durable.submission(submission as SubmissionId, ctx))?.status(ctx);
+					if (record === undefined || record.conversationId !== id)
+						throw invalid("args", `sessions: no input ${submission} of this conversation`);
+					if (record.status === "queued") return "queued";
+					return record.status === "unanswered" && record.reason === "aborted" && record.entry === undefined
+						? "withdrawn"
+						: "placed";
 				},
 				// A person's Stop, counted: its subagents' reporters report each stop once.
 				abort: async (ctx) => {

@@ -5,7 +5,8 @@
 // must be fetched before any wait, so the next request uses it.
 //
 // One reconciliation, from what is known now, never from what an earlier event said. A model is defined for the rows it
-// was fetched against: a changed list fetches it again, its current definition kept meanwhile so a running conversation
+// was fetched against: a changed list, or a refresh of the provider's models (their definitions may change with no row,
+// their prompt cache tiers say), fetches it again, its current definition kept meanwhile so a running conversation
 // never loses it; a model the rows no longer offer, or a provider no longer listed, is dropped at once, so a request
 // for it is refused, never sent. A fetch is fenced by the hold, the provider's state and its rows: a late answer for
 // anything since changed counts for nothing. Only the server's refusal (not offered) marks a model refused for its
@@ -26,9 +27,16 @@ import {
 } from "@earendil-works/p4/v1";
 import { hold } from "@earendil-works/p4/v1/worker";
 import type { InterfaceHeld, SessionObjects, SessionSettings } from "@earendil-works/p4/v1/worker/harness";
-import { type ModelId, type ModelInfo, type ModelProviderV4, type ProviderId, SessionModels } from "./contract.ts";
+import {
+	type ModelId,
+	type ModelInfo,
+	type ModelProviderV4,
+	type ModelsRefreshedAt,
+	type ProviderId,
+	SessionModels,
+} from "./contract.ts";
 import type { ModelProviderRequests } from "./contract.worker.ts";
-import { heldProvider, type ProviderSource } from "./held-provider.ts";
+import { heldProvider, type RequestWarming } from "./held-provider.ts";
 import { ModelProviderModels, NOT_OFFERED } from "./own.ts";
 import { providersPlugin } from "./plugin.ts";
 
@@ -51,13 +59,16 @@ type Attached = {
 
 /**
  * One listed provider with a named model: its rows as last seen (the model ids it offers, `undefined` until the first
- * frame of the current follow; the rows themselves; their number, counting each change), how to stop following them,
+ * frame of the current follow; the rows themselves; their refresh time; their number, counting each change), how to
+ * stop following them,
  * each named model's definition with the rows it was fetched against, the fetches under way and those refused (each
  * with its rows' number), and its models as one array (made once per change).
  */
 type ProviderState = {
 	offered: ReadonlySet<ModelId> | undefined;
 	seen: readonly ModelInfo[] | undefined;
+	/** The models' refresh time last seen: a change counts as a change of the rows (`rows`). */
+	refreshed: ModelsRefreshedAt | undefined;
 	rows: number;
 	stop: (() => void) | undefined;
 	readonly definitions: Map<ModelId, { readonly model: Model<Api>; readonly rows: number }>;
@@ -70,7 +81,7 @@ type ProviderState = {
 export class ModelsInUse {
 	readonly #settings: () => SessionSettings | undefined | null;
 	readonly #code: (kind: KindName) => ModelProviderRequests | undefined;
-	readonly #sent: ProviderSource["sent"];
+	readonly #warming: RequestWarming;
 	/** `SessionModels`, held by the part's effect (`undefined`: none now). */
 	#held: Attached | undefined;
 	/** The models the settings named during the worker's life, by provider. */
@@ -87,16 +98,16 @@ export class ModelsInUse {
 
 	/**
 	 * Models in use as `settings` name them, with each kind's request code from `code`; each request a provider sends
-	 * through `streamSimple` told to `sent`.
+	 * through `streamSimple` told to `warming`, which says whether it may still be dispatched.
 	 */
 	constructor(
 		settings: () => SessionSettings | undefined | null,
 		code: (kind: KindName) => ModelProviderRequests | undefined,
-		sent: ProviderSource["sent"],
+		warming: RequestWarming,
 	) {
 		this.#settings = settings;
 		this.#code = code;
-		this.#sent = sent;
+		this.#warming = warming;
 	}
 
 	/**
@@ -160,7 +171,8 @@ export class ModelsInUse {
 		const provider = heldProvider(held, {
 			models: (thing) => this.models(thing),
 			code: (kind) => this.#load(kind),
-			sent: this.#sent,
+			sent: (stream, request) => this.#warming.sent(stream, request),
+			dispatchable: (signal, model) => this.#warming.dispatchable(signal, model),
 		});
 		this.#providers.set(held.thing, { ref: held.ref, provider });
 		return provider;
@@ -226,6 +238,7 @@ export class ModelsInUse {
 			state = {
 				offered: undefined,
 				seen: undefined,
+				refreshed: undefined,
 				rows: 0,
 				stop: undefined,
 				definitions: new Map(),
@@ -297,14 +310,20 @@ export class ModelsInUse {
 		const { context, cancel } = withCancel(held.context);
 		state.stop = cancel;
 		state.offered = undefined;
-		const rows = hold(ModelProviderModels, { provider: provider }, context).models;
-		this.#watch(rows, context, ({ rows: value }: { readonly rows: readonly ModelInfo[] }) => {
+		const models = hold(ModelProviderModels, { provider: provider }, context);
+		this.#watch(models.models, context, ({ rows: value }: { readonly rows: readonly ModelInfo[] }) => {
 			// The same rows as before (a new hold's first frame, say) keep the definitions fetched against them.
 			if (state.seen === undefined || !sameRows(state.seen, value)) {
 				state.seen = value;
 				state.rows++;
 			}
 			state.offered = new Set(value.map((info) => info.model));
+		});
+		this.#watch(models.refreshedAt, context, (value) => {
+			// A refresh may change the models' definitions (their prompt cache tiers, say) and no row: fetched again. Kept
+			// across holds like the rows, so a refresh while none followed counts at the next one's first frame.
+			if (state.refreshed !== undefined && !sameRefresh(state.refreshed, value)) state.rows++;
+			state.refreshed = value;
 		});
 	}
 
@@ -424,6 +443,11 @@ export class ModelsInUse {
 		}
 		return loading;
 	}
+}
+
+/** Whether `a` and `b` are the same refresh time. */
+function sameRefresh(a: ModelsRefreshedAt, b: ModelsRefreshedAt): boolean {
+	return a.kind === b.kind && (a.kind !== "refreshed" || (b.kind === "refreshed" && a.at === b.at));
 }
 
 /** Whether two frames of rows say the same, model by model and field by field. */

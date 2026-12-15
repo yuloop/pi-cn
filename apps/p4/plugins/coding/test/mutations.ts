@@ -24,7 +24,7 @@ import { type Mutation, mutate } from "../../../test/mutate.ts";
 const C = "plugins/coding";
 const PROJECT = [`${C}/test/project.test.ts`];
 const APP = [`${C}/test/coding-app.test.ts`];
-const APP_STAND_INS = [`${C}/test/coding-app.test.tsx`];
+const APP_STAND_INS = [`${C}/test/coding-app.stand-ins.test.tsx`];
 const FRAME = [`${C}/test/session-frame.test.ts`];
 const FRAME_STAND_INS = [`${C}/test/session-frame.stand-ins.test.tsx`];
 const AREA_GRID = [`${C}/test/area-grid.test.ts`];
@@ -122,10 +122,10 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a start sent before the place's Defaults have loaded waits for them, never refused",
 		file: `${C}/start-composer.tsx`,
-		find: 'if (makes === undefined || nearest.kind === "loading" || offered.kind === "loading") return WAITING;',
-		replace: 'if (makes === undefined || offered.kind === "loading") return WAITING;',
-		tests: [`${C}/test/start-composer.test.ts`],
-		fails: "a message sent before the place's Defaults have loaded waits for them",
+		find: 'nearest.kind === "loading" || offered.kind === "loading" || kept.kind === "loading")',
+		replace: 'offered.kind === "loading" || kept.kind === "loading")',
+		tests: [`${C}/test/start-composer.stand-ins.test.tsx`],
+		fails: "the send took the message",
 	},
 	// No rule for an app kept only at the address it drew (`page-view.ts`'s `drawsAt`): a target gone while shown takes
 	// the page up at once, so another app at that address is never seen kept (an archived focus goes up: the rule above).
@@ -247,7 +247,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the phone's title bar: the app's buttons are touch targets",
 		file: `${C}/coding.module.css`,
-		find: "\t.barItems .gear,\n\t.railOpen {",
+		find: "\t:is([data-title-bar], [data-title-bar-panel]) .gear,\n\t.railOpen {",
 		replace: "\t.nothing {",
 		tests: [`${C}/test/app-frame.test.ts`],
 		fails: "touch targets in the phone's bar",
@@ -731,6 +731,70 @@ const MUTATIONS: readonly Mutation[] = [
 		find: 'if (inner.length === 0) return { value: { kind: "conversation", conversation }, inner: [] };',
 		replace: "if (inner.length === 0) return undefined;",
 		tests: [`${C}/test/app-route.test.ts`],
+	},
+	{
+		rule: "ERNDL-1810: a first message already out is left to its answer when the start screen closes",
+		file: `${C}/start-composer.tsx`,
+		find: 'if (stage === "out") return;',
+		replace: "",
+		tests: [`${C}/test/start-send.test.ts`],
+		fails: "the message not given back",
+	},
+	{
+		rule: "ERNDL-1810: a kept session's location is shown read only until the retry",
+		file: `${C}/start-composer.tsx`,
+		find: '{kept.kind === "ready" ? (',
+		replace: "{false ? (",
+		tests: [`${C}/test/start-retry.test.ts`],
+		fails: '[data-sessions-location-words]")?.textContent.includes("p3")',
+	},
+	{
+		rule: "ERNDL-1810: a session made in the kept one's stead works where the screen showed",
+		file: `${C}/start-composer.tsx`,
+		find: 'const at = kept.kind === "ready" ? { kept: kept.session, location: kept.location } : { kept: undefined };',
+		replace: 'const at = { kept: kept.kind === "ready" ? kept.session : undefined };',
+		tests: [`${C}/test/start-retry.test.ts`],
+		fails: "made at Home, as the screen showed",
+	},
+	{
+		rule: "ERNDL-1810: a kept session known gone is let go",
+		file: `${C}/start-composer.tsx`,
+		find: "if (gone !== undefined) setTried(",
+		replace: "if (false) setTried(",
+		tests: [`${C}/test/start-retry.test.ts`],
+		fails: '[data-composer-state]") === null',
+	},
+	{
+		rule: "ERNDL-1810: the composer's end ends every held-files send it started",
+		file: "plugins/transcript/files-at-send.tsx",
+		find: "for (const send of sends) send.composerEnded();",
+		replace: "",
+		tests: [`${C}/test/start-apply.test.ts`],
+		fails: '[data-message]")?.textContent.includes("apply me") === true',
+	},
+	{
+		rule: "ERNDL-1810: a late answer of an upload whose state is gone never brings it back",
+		file: "plugins/transcript/uploads.ts",
+		find: "if (gone()) {\n\t\t\t\t\tjobs.delete(id);\n\t\t\t\t\treturn settled();\n\t\t\t\t}",
+		replace: "",
+		tests: [`${C}/test/start-apply.test.ts`],
+		fails: "nothing said",
+	},
+	{
+		rule: "ERNDL-1810: a late answer of an upload whose state is gone lets go of its file",
+		file: "plugins/transcript/uploads.ts",
+		find: "if (gone()) {\n\t\t\t\t\tjobs.delete(id);\n\t\t\t\t\treturn settled();",
+		replace: "if (gone()) {\n\t\t\t\t\treturn settled();",
+		tests: [`${C}/test/start-apply.test.ts`],
+		fails: "its file collected",
+	},
+	{
+		rule: "ERNDL-1810: a late progress of an upload whose state is gone never brings it back",
+		file: "plugins/transcript/uploads.ts",
+		find: "if (abort.signal.aborted || gone()) return;",
+		replace: "if (abort.signal.aborted) return;",
+		tests: [`${C}/test/start-apply.test.ts`],
+		fails: "nothing said",
 	},
 ];
 

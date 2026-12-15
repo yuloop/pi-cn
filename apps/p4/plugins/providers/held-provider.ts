@@ -4,8 +4,9 @@
 // address (the auth's per-credential endpoint pi-ai laid over it) and takes the auth the thing's `authorize` gives at
 // that request, as the agent: Use taken back refuses the next request, and the value lives in memory for that request
 // only. A model no longer held is refused, never sent.
-// A request asks for the thing's prompt cache retention unless it asked for its own (a compaction's none), and is told
-// to `sent` for cache warming.
+// A request asks for the thing's prompt cache retention unless it asked for its own (a compaction's none), so the
+// setting rules and pi-ai's `PI_CACHE_RETENTION` fallback never applies in a session; each request is told to `sent`
+// for cache warming.
 
 import {
 	type Api,
@@ -29,7 +30,15 @@ export type ProviderSource = {
 	readonly code: (kind: KindName) => Promise<Provider>;
 	/** Told each request `streamSimple` sends, with its stream. */
 	readonly sent: (stream: AssistantMessageEventStream, request: SentRequest) => void;
+	/**
+	 * Whether a request with `signal`, of `model` as the provider defines it now, may still be dispatched: asked after
+	 * its auth, right before the request code sends it (a prompt cache refresh no longer wanted may not).
+	 */
+	readonly dispatchable: (signal: AbortSignal | undefined, model: Model<Api>) => boolean;
 };
+
+/** The source's two calls about a request's warming (`ProviderSource`'s `sent` and `dispatchable`). */
+export type RequestWarming = Pick<ProviderSource, "sent" | "dispatchable">;
 
 /** Model provider `held`'s provider: see the file's head. */
 export function heldProvider(held: InterfaceHeld<typeof ModelProviderV4>, source: ProviderSource): Provider {
@@ -51,6 +60,10 @@ export function heldProvider(held: InterfaceHeld<typeof ModelProviderV4>, source
 				const now = source.models(thing).find(({ id }) => id === model.id);
 				if (now === undefined)
 					throw new PluginError(NOT_OFFERED, `providers: ${thing} offers no model ${model.id}`);
+				// The last step before the request code sends it, after its auth, with the model as defined now: a refresh
+				// no longer wanted by then is not sent.
+				if (!source.dispatchable(signal, now))
+					throw new Error("providers: a prompt cache refresh no longer wanted is not sent");
 				// The request's own address kept: pi-ai lays the auth's per-credential endpoint over it (Copilot's).
 				return run(provider, { ...now, baseUrl: model.baseUrl, provider: provider.id });
 			},
