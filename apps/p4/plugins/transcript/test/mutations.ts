@@ -63,7 +63,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "without overflow-anchor the list keeps the first visible row by hand",
 		file: `${T}/list/virtual-list.tsx`,
-		find: "if (index !== undefined)\n\t\t\t\tkeep(current.offset(index) - (element.scrollTop + s.pending - s.origin) - s.anchor.top);",
+		find: "if (index !== undefined)\n\t\t\t\t\tkeep(current.offset(index) - (element.scrollTop + s.pending - s.origin) - s.anchor.top);",
 		replace: "",
 		tests: PAGE,
 		fails: "the first visible row kept its place (",
@@ -156,8 +156,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "following, each layout pins the end",
 		file: `${T}/list/virtual-list.tsx`,
-		find: "\t\t} else if (s.following && s.glide === undefined) pin();\n\t\telse if (byHand",
-		replace: "\t\t} else if (false) pin();\n\t\telse if (byHand",
+		find: "} else if (s.following && s.glide === undefined) pin();\n\t\t\telse if (byHand",
+		replace: "} else if (false) pin();\n\t\t\telse if (byHand",
 		tests: PAGE,
 		fails: "frames short of the end",
 	},
@@ -299,8 +299,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "on a touch screen Enter adds a line",
 		file: `${T}/composer.tsx`,
-		find: 'submitShortcut={props.touch ? "mod-enter" : "enter"}',
-		replace: 'submitShortcut="enter"',
+		find: "if (queue || (!touch && isSend(native))) {",
+		replace: "if (queue || isSend(native)) {",
 		tests: [`${T}/test/composer.test.ts`],
 		fails: "Enter sent nothing on a phone",
 	},
@@ -464,19 +464,19 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "the read mark at 1000000",
 	},
 	{
-		// The view's host keys it by its target: the session view keeps no key of its own.
+		// The view's host keys its command scope, and so the view, by its target: the session view keeps no key of its own.
 		rule: "the session view starts over with the workspace",
 		file: "plugins/things/hosted-view.tsx",
-		find: "return <shown.entry.component key={key} workspace={target.workspace} route={route} />;",
-		replace: "return <shown.entry.component workspace={target.workspace} route={route} />;",
+		find: `<NamedCommandScope key={key} name={\`view \${shown.entry.id}\`}>`,
+		replace: `<NamedCommandScope name={\`view \${shown.entry.id}\`}>`,
 		tests: [`${T}/test/session-view.test.ts`],
 		fails: "A's refusal shows on B",
 	},
 	{
 		rule: "a transcript starts over for another conversation",
 		file: `${T}/transcript-view.tsx`,
-		find: "return <Conversation key=",
-		replace: "return <Conversation data-unkeyed=",
+		find: "<Conversation\n\t\t\t\t\tkey=",
+		replace: "<Conversation\n\t\t\t\t\tdata-unkeyed=",
 		tests: PAGE,
 		fails: "the other session's answer reported",
 	},
@@ -555,8 +555,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1485: another plugin's message without a renderer is Someone's",
 		file: `${T}/rows/entry-row.tsx`,
-		find: "<UserMessage sender={SOMEONE}",
-		replace: '<UserMessage sender={{ kind: "reader" }}',
+		find: "sender={SOMEONE}",
+		replace: 'sender={{ kind: "reader" }}',
 		tests: PAGE_STAND_INS,
 		fails: "each by a person the transcript does not know",
 	},

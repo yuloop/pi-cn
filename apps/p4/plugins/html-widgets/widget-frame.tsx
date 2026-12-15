@@ -1,25 +1,31 @@
 // A version of a widget in its sandboxed frame, as the widget view draws it.
-// The one-time address is asked again for each version shown; a refused one shows its words, never another version's
-// frame. The bridge's messages are taken from that frame alone and are untrusted (`bridge-message.ts`). Each reported
+// The one-time address is asked again for each version shown, and again when the frame loads a second time (its pane
+// moved, which reloads an iframe, or the widget reloaded itself): an address is good for one load. A refused one shows
+// its words, never another version's frame. The bridge's messages are taken from that frame alone and are untrusted (`bridge-message.ts`). Each reported
 // text goes once per frame, in batches. The frame loaded now is linked to the server while it is open (`open-frame.ts`);
 // a value the widget sends (`pi.send`) goes to the widget's `send`, and the bridge is told whether it was delivered.
+// The widget's state (`pi.state`) goes into the frame once its bridge listens and again at each change (Chord's deltas
+// on the hold, the value whole across the frame's boundary); a change the frame makes goes to the widget's
+// `changeState`, and the bridge is told the revision that holds it, or why it was refused.
 
 import type { WorkspaceId } from "@earendil-works/p4/v1";
 import { reportError } from "@earendil-works/p4/v1";
 import { type Access, ErrorLine, useAction, useMessages } from "@earendil-works/p4/v1/web";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { bridgeMessage, withinSend } from "./bridge-message.ts";
-import { ERRORS_MAX, type ErrorReport, type WidgetId, type WidgetKind } from "./contract.ts";
+import { ERRORS_MAX, type ErrorReport, type WidgetId, type WidgetKind, type WidgetState } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { useOpenFrame } from "./open-frame.ts";
 import { BRIDGE_CHANNEL, type ViewMessage } from "./own.ts";
+import { STATE_SCRIPT } from "./state-bridge.generated.ts";
 import styles from "./widgets.module.css";
 
-/** What a framed widget gets: where it is seen from, the widget, its Read, and the version to show. */
+/** What a framed widget gets: where it is seen from, the widget, its Read, its state, and the version to show. */
 export type FramedWidgetProps = {
 	readonly workspace: WorkspaceId;
 	readonly widget: WidgetId;
 	readonly read: Access<typeof WidgetKind.contract, "read">;
+	readonly state: WidgetState;
 	readonly version: number;
 	readonly className?: string;
 };
@@ -27,8 +33,11 @@ export type FramedWidgetProps = {
 /** How long a frame gathers errors before it reports them: a widget failing in a loop sends one call a second. */
 const REPORT_MS = 1_000;
 
-/** One ask of a version's address: a new object for each read and version shown, so a return to a version asks anew. */
-type Request = { readonly read: FramedWidgetProps["read"]; readonly version: number };
+/**
+ * One ask of a version's address: a new object for each read, version shown and reload, so a return to a version, or a
+ * frame loaded again, asks anew.
+ */
+type Request = { readonly read: FramedWidgetProps["read"]; readonly version: number; readonly reload: number };
 
 /** What a frame's address answered, for the request it was asked by: the address, or why there is none. */
 type Loaded = {
@@ -42,7 +51,7 @@ type Loaded = {
  * Version `version` of a widget in its sandboxed frame: nothing while its address is asked, its words where the address
  * was refused (never another version's frame under this version's label).
  */
-export function FramedWidget({ workspace, widget, read, version, className }: FramedWidgetProps) {
+export function FramedWidget({ workspace, widget, read, state, version, className }: FramedWidgetProps) {
 	const { t } = useMessages(messages);
 	const frame = useRef<HTMLIFrameElement>(null);
 	const [loaded, setLoaded] = useState<Loaded>();
@@ -52,7 +61,9 @@ export function FramedWidget({ workspace, widget, read, version, className }: Fr
 	const run = useEffectEvent(action.overlap);
 	// A version's one-time address, asked again whenever the version shown changes, also back to one shown before (its
 	// address was used). `read` is one snapshot per grant.
-	const request = useMemo((): Request => ({ read, version }), [read, version]);
+	// Bumped when the frame loads its address a second time: the address was used by its first load.
+	const [reload, setReload] = useState(0);
+	const request = useMemo((): Request => ({ read, version, reload }), [read, version, reload]);
 	useEffect(() => {
 		let current = true;
 		void run((ctx) => request.read.frame({ version: request.version }, ctx)).then((answer) => {
@@ -76,18 +87,47 @@ export function FramedWidget({ workspace, widget, read, version, className }: Fr
 		element: frame,
 		listening: url !== undefined && listening === url,
 	});
-	const post = (message: ViewMessage) => frame.current?.contentWindow?.postMessage(message, "*");
-	// A send goes to the widget; the bridge hears whether it was delivered.
-	const deliver = useEffectEvent((id: string, json: string) => {
+	// A send goes to the widget; the bridge that sent it hears whether it was delivered, and no other: a frame loaded
+	// since (another version, a reload) gets no reply to a send it never made.
+	const deliver = useEffectEvent((id: string, json: string, from: MessageEventSource) => {
+		const reply = (message: ViewMessage) => {
+			if (frame.current?.contentWindow === from) frame.current.contentWindow.postMessage(message, "*");
+		};
 		if (!withinSend(json)) {
-			post({ channel: BRIDGE_CHANNEL, kind: "sent", id, ok: false, error: "html-widgets: the value is too long" });
+			reply({ channel: BRIDGE_CHANNEL, kind: "sent", id, ok: false, error: "html-widgets: the value is too long" });
 			return;
 		}
 		void run((ctx) => read.send({ version, json, requestId: id }, ctx)).then((done) => {
-			post(
+			reply(
 				done.kind === "done"
 					? { channel: BRIDGE_CHANNEL, kind: "sent", id, ok: true }
 					: { channel: BRIDGE_CHANNEL, kind: "sent", id, ok: false, error: done.error },
+			);
+		});
+	});
+	// `pi.state`'s module into the frame whose bridge listens, once (it came with this plugin's bundle, cached), then the
+	// state: once it listens, and at every change.
+	const ready = url !== undefined && listening === url;
+	useEffect(() => {
+		if (!ready) return;
+		const module: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "state-module", code: STATE_SCRIPT };
+		frame.current?.contentWindow?.postMessage(module, "*");
+	}, [ready]);
+	useEffect(() => {
+		if (!ready) return;
+		const message: ViewMessage = { channel: BRIDGE_CHANNEL, kind: "state", ...state };
+		frame.current?.contentWindow?.postMessage(message, "*");
+	}, [ready, state]);
+	// A change of the frame's goes to the widget; the bridge that made it hears the revision that holds it, or why not.
+	const change = useEffectEvent((id: string, ops: readonly unknown[], from: MessageEventSource) => {
+		const reply = (message: ViewMessage) => {
+			if (frame.current?.contentWindow === from) frame.current.contentWindow.postMessage(message, "*");
+		};
+		void run((ctx) => read.changeState({ ops: [...ops] }, ctx)).then((done) => {
+			reply(
+				done.kind === "done"
+					? { channel: BRIDGE_CHANNEL, kind: "changed", id, ok: true, revision: done.value.revision }
+					: { channel: BRIDGE_CHANNEL, kind: "changed", id, ok: false, error: done.error },
 			);
 		});
 	});
@@ -119,7 +159,10 @@ export function FramedWidget({ workspace, widget, read, version, className }: Fr
 					answered(message.answer);
 					return;
 				case "send":
-					deliver(message.id, message.json);
+					deliver(message.id, message.json, event.source);
+					return;
+				case "change":
+					change(message.id, message.ops, event.source);
 					return;
 				case "error":
 					if (sent.has(message.report.text) || sent.size >= ERRORS_MAX) return;
@@ -131,9 +174,23 @@ export function FramedWidget({ workspace, widget, read, version, className }: Fr
 		window.addEventListener("message", heard);
 		return () => {
 			window.removeEventListener("message", heard);
-			if (timer !== undefined) clearTimeout(timer);
+			// What the frame hit before it went (another version, its view gone) is still the widget's.
+			if (timer !== undefined) {
+				clearTimeout(timer);
+				flush();
+			}
 		};
 	}, [read, version, url, answered]);
+	// Its loads: the first is the address's; a second (a moved pane, the widget reloading itself) finds the address
+	// used, so a new one is asked.
+	const loads = useRef(0);
+	useEffect(() => {
+		if (url !== undefined) loads.current = 0;
+	}, [url]);
+	const framed = () => {
+		loads.current += 1;
+		if (loads.current > 1) setReload((n) => n + 1);
+	};
 	if (answer === undefined)
 		return <div className={`${styles.frame} ${className ?? ""}`} data-html-widgets-loading="" />;
 	if (answer.kind === "failed") return <ErrorLine text={answer.error} />;
@@ -142,6 +199,7 @@ export function FramedWidget({ workspace, widget, read, version, className }: Fr
 			className={`${styles.frame} ${className ?? ""}`}
 			data-html-widgets-frame={version}
 			key={answer.url}
+			onLoad={framed}
 			ref={frame}
 			referrerPolicy="no-referrer"
 			// The route's CSP sandboxes it too; the attribute keeps it sandboxed should a proxy drop the header.

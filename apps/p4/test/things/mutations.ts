@@ -549,7 +549,7 @@ const APPS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1504 the address's resolution is written in place: a cold link leaves no entry behind (in a browser)",
 		file: "src/api/v1/web/route.ts",
-		find: 'historyOf(window).replace(undefined, (state) => (keyOf(state) === "" ? keyed(state) : undefined));',
+		find: 'historyOf(window).replace((here, state) => {\n\t\tconst { page, modalRoute } = addressParts(here);\n\t\tconst url = withModalRoute(page, modalRoute);\n\t\treturn keyOf(state) === "" || url !== here ? { url, state: keyed(state) } : undefined;\n\t});',
 		// Astra, ERNDL-1504 round 1 recheck: the first entry keyed by a push left `…/t/<tag>` behind its Settings.
 		replace: 'if (keyOf(window.history.state) === "") historyOf(window).push(location.href, keyed);',
 		tests: ["plugins/things/test/page-view.test.ts"],
@@ -1778,8 +1778,8 @@ const MAKING_4A: readonly Mutation[] = [
 	{
 		rule: "the page host renders an app again only for its props",
 		file: "plugins/things/page-view.tsx",
-		find: "[View, focus, path, root, route]);",
-		replace: "[View, focus, path, root, route, Math.random()]);",
+		find: "[name, View, focus, path, root, route],",
+		replace: "[name, View, focus, path, root, route, Math.random()],",
 		tests: ["plugins/things/test/page-view.stand-ins.test.tsx"],
 		fails: "the frame's renders draw the app not",
 	},
@@ -3135,7 +3135,7 @@ const AGENT_MAKE: readonly Mutation[] = [
 ];
 
 /** ERNDL-1547: the things plugin's extension for the agents (`agent-tools.ts`). */
-/** The agents' `open` (ERNDL-1314): its read check, its asker, and who gets its auto-open. */
+/** The agents' `open` (ERNDL-1314): its read check and its auto-open. */
 const OPEN: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1314: open refuses a thing the agents can't reach (nothing named)",
@@ -3151,20 +3151,6 @@ const OPEN: readonly Mutation[] = [
 		find: "if (place !== undefined && (await letInFrom(place.workspace.value, thing, ctx))) return;",
 		replace: "",
 		tests: ["plugins/harness/test/open-tool.test.ts"],
-	},
-	{
-		rule: "ERNDL-1314: open shows only to a person who started the turn",
-		file: "plugins/harness/open-tool.ts",
-		find: 'if (author?.kind !== "person")',
-		replace: "if (author === undefined)",
-		tests: ["plugins/harness/test/open-tool.test.ts"],
-	},
-	{
-		rule: "ERNDL-1314: the auto-open is the asker's alone",
-		file: "plugins/harness/open-shown.ts",
-		find: "|| reader !== asker) return;",
-		replace: ") return;",
-		tests: ["plugins/harness/test/open-shown.test.ts"],
 	},
 	{
 		rule: "ERNDL-1314: the auto-open never takes the focus",

@@ -207,6 +207,19 @@ import Testing
 		#expect(!BridgeOutbox().sendDownload(ask: 3, file: "1.1"), "no page")
 	}
 
+	@Test func `a route to show goes out while the app speaks, and nowhere while it is silent`() async throws {
+		let page = StandInPage()
+		let outbox = connected(to: page)
+		outbox.sendNavigate(to: "/")
+		try await until("the route runs") { page.runs == ["navigate /"] }
+		outbox.isSpeaking = false
+		outbox.sendNavigate(to: "/w/a")
+		outbox.isSpeaking = true
+		outbox.sendNavigate(to: "/w/b")
+		try await until("the next route runs") { page.runs.count == 2 }
+		#expect(page.runs == ["navigate /", "navigate /w/b"])
+	}
+
 	@Test func `a pointer given while the app is silent goes nowhere, also once it speaks again`() async throws {
 		// Kept, it would go out behind the one on its way once the app speaks again.
 		let page = StandInPage()
@@ -409,8 +422,9 @@ import Testing
 
 	// Shown anyway; covered after it (a `bye`), loading and still silent; signed out.
 	@Test(arguments: [
-		WindowState.shown(WindowState.Shown(origin: pi, asked: nil)),
-		.loading(WindowState.Loading(origin: pi, document: true, silent: true)), .signedOut(origin: pi),
+		WindowState.shown(WindowState.Shown(origin: pi, bridge: .silent(latestHello: nil))),
+		.loading(WindowState.Loading(origin: pi, document: true, bridge: .silent)),
+		.signedOut(origin: pi),
 	])
 	func `a silent window is sent nothing, also when its values change`(state: WindowState) async throws {
 		let page = StandInPage()
@@ -419,7 +433,7 @@ import Testing
 		outbox.update(values(top: 52))
 		outbox.sendPointer(at: CGPoint(x: 10, y: 8), ask: 1)
 		#expect(outbox.execute(.hello) == .delivered)
-		outbox.speak(as: .shown(WindowState.Shown(origin: Self.pi, asked: 4)))
+		outbox.speak(as: .shown(WindowState.Shown(origin: Self.pi, bridge: .asked(4))))
 		outbox.update(values(top: 53))
 		// The values once it speaks again are the first to run: nothing went out while it was silent.
 		try await until("the values once it speaks run") { !page.messages.isEmpty }
@@ -475,7 +489,7 @@ private final class StandInPage: BridgeOutbox.Page {
 	private struct Failure: Error {}
 
 	/// The messages whose scripts started, by kind and number: `hello 1`, `values 2`, `pointer 3`, `download 4`, and
-	/// a drag's points: `over 10,20`, `over nil`, `drop 10,20`.
+	/// a drag's points: `over 10,20`, `over nil`, `drop 10,20`; a route to show: `navigate /`.
 	var runs: [String] {
 		messages.map { message in
 			switch message {
@@ -485,6 +499,7 @@ private final class StandInPage: BridgeOutbox.Page {
 			case .download(let ask, _): "download \(ask)"
 			case .over(let at): "over \(at.map { "\(Int($0.x)),\(Int($0.y))" } ?? "nil")"
 			case .drop(let at): "drop \(Int(at.x)),\(Int(at.y))"
+			case .navigate(let key): "navigate \(key)"
 			}
 		}
 	}

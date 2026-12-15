@@ -12,8 +12,10 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/p4/v1";
 import type { PageStandIns } from "@earendil-works/p4/v1/testing/page";
+import { commandsAt } from "@earendil-works/p4/v1/web/kit";
 import { waitFor } from "@testing-library/dom";
 import { TestOwnApp } from "../../../test/plugins/test-app/contract.ts";
+import { OwnCommand } from "../../../test/plugins/test-app/web.tsx";
 import { A, chromeStandIns, PI } from "./chrome-stand-ins.tsx";
 
 /** Whether something matches `selector`. */
@@ -53,14 +55,14 @@ describe("the title bar's items on stand-ins", () => {
 		page = await chromeStandIns({ address: `/?app=${TestOwnApp}` }, context);
 		await drawn("[data-title-bar] [data-own-bar] [data-switcher]");
 		// The account draws once the person's hold answers, which may come after the switcher's.
-		await drawn("[data-title-bar] [data-own-account] [data-account-menu]");
+		await drawn("[data-title-bar] [data-own-account] [data-account]");
 		assert.equal(
 			document.querySelectorAll("[data-title-bar] [data-switcher-pi]").length,
 			1,
 			"the app's switcher, none of the chrome's",
 		);
 		assert.equal(
-			document.querySelectorAll("[data-title-bar] [data-account-menu]").length,
+			document.querySelectorAll("[data-title-bar] [data-account]").length,
 			1,
 			"the app's account, none of the chrome's",
 		);
@@ -70,6 +72,13 @@ describe("the title bar's items on stand-ins", () => {
 		assert.equal(slotOf("[data-own-account]"), "items", "the other items after the title");
 		assert.ok(has("[data-title-bar] h1 [data-own-title]"), "the title a heading");
 		assert.ok(has("[data-title-bar] [data-own-subtitle]"), "its subtitle");
+	});
+
+	it("runs a command an item's content handles for a press in the bar: the item is marked with its screen's scope", async () => {
+		page = await chromeStandIns({ address: `/-/command?app=${TestOwnApp}` }, context);
+		await drawn("[data-title-bar] [data-own-command]");
+		const handled = commandsAt(document.querySelector("[data-own-command]")).map(({ command }) => command);
+		assert.ok(handled.includes(OwnCommand.id), "the item's command is on the walk from the bar");
 	});
 
 	it("shows the items in tree order: one mounted later before those declared after it", async () => {
@@ -101,7 +110,7 @@ describe("the title bar's items on stand-ins", () => {
 		assert.ok(!has("[data-title-bar-item]"), "no item container left");
 		await drawn("[data-title-bar] [data-switcher-pi]", "the chrome's own items");
 		assert.equal(slotOf("[data-switcher-pi]"), "start");
-		assert.equal(slotOf("[data-account-menu]"), "end");
+		assert.equal(slotOf("[data-account]"), "end");
 	});
 
 	it("shows the latest title mounted, alone, and the one before once it goes", async () => {

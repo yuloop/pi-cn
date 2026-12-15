@@ -1518,7 +1518,12 @@ location are dropped.
   key's object failed `waiting` over a link (refused there: a new hold is a new request, and a relay's failed route
   resolves again for it) holds anew; a broken remote object leaves the index for good (also after it recovers); a
   private retry after `too_large/part` (below) is never indexed. Within one commit, the watch callbacks of several
-  references sharing a replica run in subscription order, not hold order. No hold survives its last reference.
+  references sharing a replica run in subscription order, not hold order. No hold survives its last reference. **The
+  shared object keeps the data its key names, never a consumer's contract** (decision "A shared remote object keeps no
+  consumer's contract"): its type's name and the contract's current version as data (members, grants, fingerprint);
+  its references may hold different copies of one contract (each plugin generation bundles its own, whose `hostAddress`
+  is that generation's code), and a copy kept by the shared object would keep its generation alive after a reload for
+  as long as the hold lives. A private retry places with the retrying reference's own contract (below).
 - **`ref.state`** is a `NativeWatchable` (slice 3b) of a tagged value; watches get each new state:
 
   ```ts
@@ -1566,8 +1571,10 @@ location are dropped.
   { hold, hops }` message, which also re-runs a refused hold's start: the host address, binding; design audit 2026-10-27;
   on a parked object it passes on to the failed dependencies, §6); success goes `loading`, then `live`. A retry of a
   shared hold the provider refused restarts it for every reference sharing it; after `too_large/part` the retrying
-  reference alone moves to a new private remote object, placed anew, keeping its own watches, subscriptions, calls and
-  last values (the others stay failed until they retry). A provider
+  reference alone moves to a new private remote object, placed anew by its own contract (its own `hostAddress`: its
+  path and the address its hold names from that one placement; one that throws fails only it, broken; a reference
+  released while its placement runs holds nothing), keeping its own watches, subscriptions, calls and last values (the
+  others stay failed until they retry). A provider
   tells a pending hold's consumer each failure (`failed`, with the rest of its backoff window for a transient one),
   each new cause of an object parked on a failed dependency, and the next attempt (`loading`).
 - **Parked calls** (slice 3b): calls made while the reference is loading are queued in order, each waiting at most the
@@ -3714,7 +3721,12 @@ type ReloadReport = {
   attempt makes without effects (declared twice; persisted data outside a stable identity; contributions outside a
   host-lifetime object; a document or job at an older version, or at its version with another schema), and hands out
   inert handles (`self.queries`, `self.liveQuery` and `self.count` among them: a recorded `exposes` makes or changes
-  no column-set binding; a column set is checked when a read opens, not by the closure rule). **An admitted type**
+  no column-set binding; a column set is checked when a read opens, not by the closure rule). A reference's handle
+  knows its followed members (the list rule's), its ordered members (a list's) and the names its `queries` members
+  declare (a reader's); a list, a live query or a count takes only such a named query or one of the object's own
+  (`self.queries`), so one given anything else (the reference itself, a `queries` member without its name, a name
+  not declared, a method, a state, keyed, ordered or followed member, a table) is refused in staging as an attempt
+  refuses it, and `self.query` given a named query too. **An admitted type**
   (slice 14 §2.5): its new `admit` runs against a recording `self` of what an admission declares with; its new
   factory is rehearsed with the object's current admitted value only when that value was decided under an
   `admission` schema of the new one's fingerprint. Otherwise (another fingerprint; an object denied, parked or
@@ -4482,7 +4494,8 @@ await http.close(ctx);                                // before host.close: drai
 - **A request's scope:** one `host.root` with its principal (an explicit `undefined`: anonymous; an anonymous scope
   gets no remote object served here, `forbidden` → 403) spans matching, wraps, the route and the response until its
   body is written or abandoned; its signal aborts on disconnect. `HttpRequest`: `method`, `path`, `params`, `query`,
-  `headers`, `origin`, `provenance`, `nonce`, `json(limit?)` (1 MiB; 400, 413), `body(limit?)`.
+  `headers`, `origin`, `provenance`, `framer` (the origin allowed to frame its page, a relay's shell), `nonce`,
+  `json(limit?)` (1 MiB; 400, 413), `body(limit?)`.
 - **Patterns** (D8): exact segments, `:name`, a trailing `/*`; decoded segments with `/`, `\`, NUL, `.` or `..` are
   400; the most specific match wins segment by segment; a pattern from two contributions is a reported conflict, the
   first by plugin name wins; `HEAD` falls back to `GET`; no route: 404. A route is a function or `{ handler, page?,

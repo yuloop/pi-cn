@@ -32,6 +32,7 @@ import {
 	type ViewRoute,
 } from "@earendil-works/p4/v1/web";
 import type { Found, MentionChip } from "@earendil-works/p4/v1/web/mentions";
+import type { EntryId } from "@earendil-works/pi-durable";
 import { type ComponentType, createElement, type ReactNode, type Ref, type RefObject, useContext } from "react";
 import { transcriptPlugin } from "./plugin.ts";
 import { transcriptWeb } from "./web-plugin.ts";
@@ -53,6 +54,8 @@ export type TranscriptProps = {
 	 * The conversation shown; `undefined` while it is not known yet (a session's main one before A answers): loading.
 	 */
 	readonly conversation: ConversationKey | undefined;
+	/** Reveal this committed entry once in the named conversation, or say it is unavailable. */
+	readonly revealEntry?: EntryId | undefined;
 	readonly onShown?: (answeredAt: EpochMs) => void;
 	readonly onQuote?: (quote: Quote) => void;
 	readonly onPickModel?: () => void;
@@ -70,6 +73,16 @@ export type SessionComposerProps = {
 	readonly conversation: ConversationKey;
 	readonly ref?: Ref<SessionComposerHandle> | undefined;
 };
+
+/** What `SessionCommands` takes: the session, and the conversation the view is bound to. */
+export type SessionCommandsProps = { readonly session: SessionId; readonly conversation: ConversationKey };
+
+/**
+ * The command menu's commands of a session view's side entries (`sidePart`'s `commands`: Browse files, Open terminal,
+ * New terminal), for a host with a side area: placed inside its `SessionSideProvider`, their handlers sit in the host's
+ * command scope and act on its area. Draws nothing; nothing outside an area (`useSessionSide()` none).
+ */
+export const SessionCommands = transcriptWeb.component<SessionCommandsProps>("session-commands");
 
 /** What a placing view can do with the session's composer it placed: the field's handle, and its model picker. */
 export type SessionComposerHandle = ComposerHandle & {
@@ -344,7 +357,7 @@ export type EntryRendererEntry = {
 export const EntryRenderers = transcriptPlugin.registry<
 	readonly EntryRendererEntry[],
 	ReadonlyMap<string, TableItem<EntryRendererEntry>>
->("entry-renderers", { version: 1 });
+>("entry-renderers", { version: 2 }); // 2: a renderer gets `{ kind, data }` and `committed`, not the entry record
 
 /**
  * Draws the entries of `entry`'s kind with `Render` in every transcript (its data typed by the kind, never checked).
@@ -465,6 +478,12 @@ export type ToolCard = {
 	description?(call: ToolCall): MessageData | string | undefined;
 	/** A short word for how it failed: "exit 1". */
 	failure?(call: ToolCall): MessageData | undefined;
+	/**
+	 * The file the call acted on, as the tool was given it (full, or relative to where the conversation works; a read's,
+	 * an edit's): its opened step starts with the file's chip (`PathChip`, opening the File pane), and its images are
+	 * that file's (a read of a picture), so the picture viewer opens the file too. Left out or `undefined`: none.
+	 */
+	file?(call: ToolCall): string | undefined;
 	/** "Wrote 2 notes". */
 	summary?(count: number): { message: MessageData; count: number };
 	/**
@@ -567,11 +586,12 @@ type SideHostProps = {
 
 /**
  * One part a plugin adds to a session view, by its preferred placement: an item in its header, or an entry of its side
- * area (`title` and `Icon` name it on its toggle and tab). `part` is a name the plugin makes, unique across plugins: a
- * side entry's is its token's, which the address carries. A side entry is made by `sidePart`: its `component` parses
- * the piece with the entry's own shape and hands the entry the route, `pieceOf` formats a value of the token's type
- * into a piece, so a host passes segments and never a value, `placement` says where it opens the first time, and
- * `tabs` whether it is one tab or a tab per piece, each titled by `tabTitle` where that names it.
+ * area (`title` and `Icon` name it in the area's "+" menu and on its tab). `part` is a name the plugin makes, unique
+ * across plugins: a side entry's is its token's, which the address carries. A side entry is made by `sidePart`: its
+ * `component` parses the piece with the entry's own shape and hands the entry the route, `pieceOf` formats a value of
+ * the token's type into a piece, so a host passes segments and never a value, `placement` says where it opens the first
+ * time (but where the person adds it to a group, `opens`), and `tabs` whether it is one tab or a tab per piece, each
+ * titled by `tabTitle` where that names it.
  */
 export type SessionPart =
 	| { readonly slot: "header"; readonly part: string; readonly component: ComponentType<SessionPartProps> }
@@ -585,13 +605,32 @@ export type SessionPart =
 			readonly pieceOf: (value: unknown) => readonly string[];
 			/** Where the entry opens the first time (see `SidePlacement`). */
 			readonly placement: SidePlacement;
-			/** How the person opens it: a header `toggle`, or only through what opens it (`useSessionSide().open`). */
+			/** How the person opens it: from the area's "+" `menu`, or only by what opens it (`useSessionSide().open`). */
 			readonly opens: SideOpens;
 			/** One tab for the entry, or a tab per piece (see `SideTabs`). */
 			readonly tabs: SideTabs;
 			/** The title of the entry's tab at `piece`: its own (an open file's name), `undefined` for the entry's `title`. */
 			readonly tabTitle: (piece: readonly string[]) => string | undefined;
+			/** The entry's command menu handlers, which a host with a side area mounts (`SessionCommands`). */
+			readonly commands?: ComponentType<SideCommandsHostProps> | undefined;
 	  };
+
+/**
+ * What a side entry's commands get (`sidePart`'s `commands`): the session, the conversation the view is bound to, and
+ * `open`, which opens the entry in that view's area at `value` (none: where it was, else its start).
+ */
+export type SideCommandsProps<V> = {
+	readonly session: SessionId;
+	readonly conversation: ConversationKey;
+	readonly open: (value?: V, options?: SideOpenOptions) => void;
+};
+
+/** What a host renders a side entry's commands with: as `SideCommandsProps`, the area's opener in place of `open`. */
+type SideCommandsHostProps = {
+	readonly session: SessionId;
+	readonly conversation: ConversationKey;
+	readonly side: SessionSide;
+};
 
 /**
  * How many tabs a side entry has: `one`, its piece moving inside it (the Files pane at its folder), or `each`, a tab per
@@ -600,22 +639,23 @@ export type SessionPart =
 export type SideTabs = "one" | "each";
 
 /**
- * How a side entry opens: by its `toggle` in the session's header (the Files pane, the terminals), or only by `open`
- * (`useSessionSide().open`: an open file, which the Files pane or a link opens; a toggle would open it at nothing).
+ * How a side entry opens: from the "+" `menu` of the session's area (the Files pane, the terminals), or only by `open`
+ * (`useSessionSide().open`: an open file, which the Files pane or a link opens; the menu would open it at nothing).
  */
-export type SideOpens = "toggle" | "open";
+export type SideOpens = "menu" | "open";
 
 /**
  * Where a side entry opens when it isn't open yet: `beside` the transcript (with the views opened before it), `below`
  * it (a split under the transcript, a terminal's place), or `grouped` (with the entry's other tabs, else in a group of
  * its own split off right beside the transcript: an open file's place, files together next to the chat, the Files pane
- * staying in sight). Where the person moves it afterwards is kept.
+ * staying in sight). An entry the person adds from a group's "+" menu is placed from that group instead of the
+ * transcript's (`beside` joins the group right of it, if there is one). Where the person moves it afterwards is kept.
  */
 export type SidePlacement = "beside" | "below" | "grouped";
 
 /**
  * A side entry as a plugin gives it: its token, its name and icon, its component over the token's value, where it
- * opens (left out: `beside`) and how (left out: `toggle`), its tabs (left out: `one`) and a tab's own title for a value
+ * opens (left out: `beside`) and how (left out: `menu`), its tabs (left out: `one`) and a tab's own title for a value
  * (left out: always `title`).
  */
 type SideEntry<V> = {
@@ -627,6 +667,11 @@ type SideEntry<V> = {
 	readonly opens?: SideOpens;
 	readonly tabs?: SideTabs;
 	readonly tabTitle?: (value: V) => string | undefined;
+	/**
+	 * Its command menu handlers (Browse files, Open terminal), mounted while a view with a side area shows the session
+	 * (`SessionCommands`): a component drawing nothing, calling `useCommand`.
+	 */
+	readonly commands?: ComponentType<SideCommandsProps<V>>;
 };
 
 /**
@@ -636,7 +681,7 @@ type SideEntry<V> = {
 export function sidePart<V>(entry: SideEntry<V> & { readonly route: RouteShape<V> }): SessionPart;
 export function sidePart(entry: SideEntry<undefined> & { readonly route?: undefined }): SessionPart;
 export function sidePart<V>(entry: SideEntry<V> & { readonly route?: RouteShape<V> }): SessionPart {
-	const { component: Entry, route: shape } = entry;
+	const { component: Entry, route: shape, commands: Commands, token } = entry;
 	// The entry's route is parsed here, with its own shape, so its one `V` never leaves this function; an entry has no
 	// shape only where `V` is `undefined` (the overloads).
 	const Hosted = ({ session, conversation, piece, onPiece }: SideHostProps) =>
@@ -645,6 +690,16 @@ export function sidePart<V>(entry: SideEntry<V> & { readonly route?: RouteShape<
 			conversation,
 			route: useHostedRoute(shape, piece, onPiece) as ViewRoute<V>,
 		});
+	// Its commands open it through the area's opener, typed by this entry's own token.
+	const HostedCommands =
+		Commands === undefined
+			? undefined
+			: ({ session, conversation, side }: SideCommandsHostProps) =>
+					createElement(Commands, {
+						session,
+						conversation,
+						open: (value?: V, options?: SideOpenOptions) => side.open(token, value, options),
+					});
 	return {
 		slot: "side",
 		part: entry.token.part,
@@ -654,7 +709,7 @@ export function sidePart<V>(entry: SideEntry<V> & { readonly route?: RouteShape<
 		// A value `open` passes is typed by this entry's own token: the same `V` as `shape`'s.
 		pieceOf: (value) => (shape === undefined ? [] : shape.format(value as V)),
 		placement: entry.placement ?? "beside",
-		opens: entry.opens ?? "toggle",
+		opens: entry.opens ?? "menu",
 		tabs: entry.tabs ?? "one",
 		tabTitle: (piece) => {
 			const title = entry.tabTitle;
@@ -662,6 +717,7 @@ export function sidePart<V>(entry: SideEntry<V> & { readonly route?: RouteShape<
 			const parsed = shape.parse(piece);
 			return parsed === undefined ? undefined : title(parsed.value);
 		},
+		commands: HostedCommands,
 	};
 }
 
@@ -682,7 +738,7 @@ export const StepsPane = transcriptWeb.sidePart<StepsSpot | undefined>("steps");
 /**
  * Every plugin's session parts, in plugin order (by plugin name); a `part` contributed twice keeps the first, the
  * second reported. Each app that shows a session picks from it as it decides: the coding app's session frame shows
- * every header item after its gear and every side entry as a toggle and a view of the session's area.
+ * every header item and every side entry as a view of the session's area, those `opens: "menu"` in its "+" menu.
  */
 export const SessionParts = transcriptPlugin.registry<readonly SessionPart[], readonly SessionPart[]>("session-parts", {
 	version: 1,

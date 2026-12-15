@@ -35,6 +35,13 @@ import "./index.ts";
 // Chord's `uuidv7`, `/v1`'s: it takes the place of pi-ai's (its root is re-exported whole below), so every `/v1*` entry
 // gives the same function, one generator for the ids p4 and its plugins mint (pi-ai and Durable keep their own).
 export { uuidv7 } from "@earendil-works/chord";
+// Chord Delta's ops, for a store that takes changes as ops from a page or a model (the HTML widgets' state): checked at
+// the boundary (`assertDeltaOp`) and applied to a value (`applyDeltaImmutable`).
+export {
+	applyImmutable as applyDeltaImmutable,
+	assertValidOp as assertDeltaOp,
+	type Op as DeltaOp,
+} from "@earendil-works/chord/delta";
 export * from "@earendil-works/chord/http";
 // Whether a value is strict JSON (finite numbers, plain objects and arrays, no cycles): stored by a JSON column as is.
 export { isJsonValue } from "@earendil-works/chord/json";
@@ -74,6 +81,9 @@ export { findEnvKeys } from "@earendil-works/pi-ai/compat";
 // When pi-ai's built-in model data was generated, read from its manifest alone (no provider loaded): a remote catalog
 // is used only when it is newer.
 export { getBuiltinModelDataGeneratedAt } from "@earendil-works/pi-ai/providers/model-data-generated-at";
+// OpenRouter's per-key model list over a catalog, without loading the provider or its model data: a login's own catalog
+// (the providers plugin's account catalogs).
+export { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/openrouter-user-models";
 export * from "@earendil-works/pi-durable";
 // Durable's environments, for server code that works with a machine's files (a machine's host, the backup's folder
 // target and its data directory).
@@ -81,14 +91,17 @@ export { type ExecutionEnv, FileError, type Result } from "@earendil-works/pi-du
 export { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 // pi-env's client, for machine kinds' connections (This device through its daemon, remote machines: an SSH host's
 // connection and its host-key trust, a Radius machine's relayed channel as a `Transport`), programs started there
-// with plain pipes (`openProcess`) and their kept terminals (`keptTerminals`, below); the daemons it starts are found
-// by `piEnvDaemons` (exported below).
+// with plain pipes (`openProcess`), their kept terminals (`keptTerminals`, below) and the HTTP requests sent from them
+// (`connectionFetch`, a machine host's `fetch`: `pi-env http` on its connection); the daemons it starts are found by
+// `piEnvDaemons` (exported below).
 export {
 	type AttachTerminalOptions,
 	acceptHostKey,
 	attachTerminal,
 	Connection,
+	type ConnectionFetch,
 	closeTerminal,
+	connectionFetch,
 	forgetHostKey,
 	type KeptTerminal,
 	LocalExecutionEnv,
@@ -109,7 +122,8 @@ export {
 	type TransportEvents,
 } from "@earendil-works/pi-env";
 // pi-mcp's client, for the MCP servers Pi's server connects to (the mcp plugin): over HTTP or as a program on This
-// device, with the errors a failed connect tells apart and the revision whose tool changes need a subscription.
+// device, with the errors a failed connect tells apart and the revision whose tool changes need a subscription; and a
+// server's namespace as pi names it, which a server's key (its sign-in's) starts with.
 export {
 	McpAuthRequiredError,
 	McpClient,
@@ -120,6 +134,7 @@ export {
 	McpSessionExpiredError,
 	McpTimeoutError,
 	type McpTransport,
+	mcpNamespace,
 	STATELESS_PROTOCOL_VERSION,
 	StdioTransport,
 	StreamableHttpTransport,
@@ -212,6 +227,12 @@ export { SessionAccess } from "./shared/session-access.ts";
 
 /** The server's process values, for plugins: what only the base has. */
 export type ServerRuntime = {
+	/**
+	 * The Pi's config directory: what a person writes, `pi.json`, the plugin root `plugins/` and a plugin's own file there
+	 * (the commands plugin's `keybindings.json`). Plugins read it, never write it. A stopgap until the configuration
+	 * work's `configFile` reads such files for plugins.
+	 */
+	readonly configDir: string;
 	/** The Pi's data directory (a real path, private): its stores, sign-ins and sockets. */
 	readonly dataDir: string;
 	/** The Pi's state directory (a real path, private): the background server's log. */

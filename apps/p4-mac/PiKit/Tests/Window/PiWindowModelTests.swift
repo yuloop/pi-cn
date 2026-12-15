@@ -51,6 +51,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 import WebKit
 
@@ -175,11 +176,12 @@ extension OnScreen {
 
 		/// The number of the latest `hello` the app sent, while the window waits for its `ready` or shows its answer.
 		private func asked(_ model: PiWindowModel) -> Int? {
-			switch model.state {
-			case .loading(let loading): loading.asked
-			case .shown(let shown): shown.asked
-			default: nil
-			}
+			model.state.awaitedNumber
+		}
+
+		/// The window's fallback, if it shows one.
+		private func theFallback(_ model: PiWindowModel) -> WindowState.Fallback? {
+			if case .fallback(let fallback) = model.state { fallback } else { nil }
 		}
 
 		/// What p4's page does once the values of the app's latest `hello` are on screen: `ready` with their
@@ -792,7 +794,7 @@ extension OnScreen {
 				model.signIn()
 				try await until("signed in again") { pi.redeemed.count == 2 }
 				try await until("the route committed") {
-					if case .loading(let loading) = model.state { return loading.document && loading.asked != nil }
+					if case .loading(let loading) = model.state { return loading.document && asked(model) != nil }
 					return false
 				}
 				// The route signed in to again (a cached load may ask the Pi nothing: Astra, review round 47).
@@ -819,6 +821,109 @@ extension OnScreen {
 				#expect(model.page.url?.path() == "/")
 				#expect(signInDocuments(pi) == 1)
 			}
+		}
+
+		@Test func `Back and Forward go through the Pi's pages, also across documents, and stop at a sign-in`()
+			async throws
+		{
+			let pi = try TestPi()
+			defer { pi.close() }
+			try await running(pi) { model, _ in
+				try await loaded(model, pi)
+				try await ready(model)
+				#expect(model.page.backForwardList.backList.count == 1, "the sign-in's document is the one before")
+				#expect(model.step(.back) == nil)
+				#expect(model.step(.forward) == nil)
+				// A move the page makes changes its address, which is followed.
+				_ = try await model.page.callJavaScript("history.pushState(null, '', '/w/a')")
+				try await until("Back to the root") { model.step(.back)?.path() == "/" }
+				// A traversal is told by the page's `route`, as p4's page tells it.
+				model.go(.back)
+				try await told(model, "/")
+				#expect(model.step(.forward)?.path() == "/w/a")
+				#expect(model.step(.back) == nil)
+				model.go(.forward)
+				try await told(model, "/w/a")
+				#expect(model.step(.back)?.path() == "/")
+				#expect(model.step(.forward) == nil)
+				// Another document: Back goes back to the one before, covered until it says `ready`.
+				for try await _ in model.page.load(pi.origin.appending(path: "w/next")) {}
+				try await ready(model)
+				#expect(model.step(.back)?.path() == "/w/a")
+				let shownAsked = try #require(asked(model))
+				model.go(.back)
+				try await until("the document before committed") { asked(model).map { $0 > shownAsked } ?? false }
+				#expect(model.page.backForwardList.currentItem?.url.path() == "/w/a")
+				#expect(!model.state.isShown)
+				#expect(model.step(.back) == nil)
+				#expect(model.step(.forward) == nil)
+				try await ready(model)
+				#expect(model.step(.forward)?.path() == "/w/next")
+				#expect(model.step(.back)?.path() == "/")
+				// A sign-in anew leaves its document behind the route loaded again: Back stops there.
+				model.signIn()
+				try await until("the route loaded again") { signInDocuments(pi) == 2 && !model.page.isLoading }
+				try await ready(model)
+				#expect(model.page.backForwardList.backList.last?.url.path() == TestPi.signedIn)
+				#expect(model.step(.back) == nil)
+			}
+		}
+
+		@Test func `Home asks the shown page for the Pi's root, a covered one for nothing`() async throws {
+			let pi = try TestPi()
+			defer { pi.close() }
+			try await running(pi) { model, _ in
+				try await loaded(model, pi)
+				// Covered: the page has not said `ready`.
+				#expect(!model.canGoHome)
+				_ = try await model.page.callJavaScript(
+					"""
+					window.routes = [];
+					addEventListener('pi-host', (event) => {
+						if (event.detail.kind === 'navigate') window.routes.push(event.detail.key + ' ' + event.detail.entry);
+					});
+					""")
+				model.goHome()
+				try await ready(model)
+				#expect(model.canGoHome)
+				model.goHome()
+				try await until("the page asked for the root") {
+					try await model.page.callJavaScript("return window.routes") as? [String] == ["/ push"]
+				}
+			}
+		}
+
+		@Test func `a move to an entry at the same address is followed once the page tells its route`() async throws {
+			let pi = try TestPi()
+			defer { pi.close() }
+			try await running(pi) { model, _ in
+				try await loaded(model, pi)
+				try await ready(model)
+				let changed = Mutex(false)
+				withObservationTracking {
+					_ = model.step(.back)
+				} onChange: {
+					changed.withLock { $0 = true }
+				}
+				// A sheet's entry: the same address, so WebKit's list moved but the page's address did not.
+				_ = try await model.page.callJavaScript("history.pushState({ sheet: 1 }, '')")
+				#expect(model.page.backForwardList.backList.last?.url.path() == "/")
+				#expect(model.step(.back) == nil)
+				try await post(model, Self.route("/"))
+				try await until("Back's step observed to change") { changed.withLock { $0 } }
+				#expect(model.step(.back)?.path() == "/")
+			}
+		}
+
+		/// Waits until the page's history is at `key`, then tells its route, as p4's page does after a traversal.
+		private func told(_ model: PiWindowModel, _ key: String) async throws {
+			try await until("at \(key)") { model.page.backForwardList.currentItem?.url.path() == key }
+			try await post(model, Self.route(key))
+		}
+
+		/// The page's `route` at `key`, as its bridge tells a move of its history.
+		private static func route(_ key: String) -> String {
+			"{ kind: 'route', version: 1, key: '\(key)', title: 'Pi', entry: 'push' }"
 		}
 
 		@Test func aDocumentIsShownOnlyOnReadyInTheAppsVersionToTheLatestHello() async throws {
@@ -1058,9 +1163,11 @@ extension OnScreen {
 			let pi = try TestPi()
 			defer { pi.close() }
 			try await running(pi) { model, window in
-				#expect(model.drag != nil && model.forwarder != nil && model.keyboard != nil)
+				#expect(
+					model.drag != nil && model.forwarder != nil && model.keyboard != nil && model.shortcuts != nil)
 				NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
-				#expect(model.drag == nil && model.forwarder == nil && model.keyboard == nil)
+				#expect(
+					model.drag == nil && model.forwarder == nil && model.keyboard == nil && model.shortcuts == nil)
 			}
 		}
 
@@ -1904,9 +2011,16 @@ extension OnScreen {
 			try await running(pi) { model, _ in
 				try await loaded(model, pi)
 				try await ready(model)
+				let answered = try #require(asked(model))
 				_ = model.page.load(pi.origin.appending(path: "cut"))
 				try await until("the fallback") { model.state.trouble == .unreachable }
-				#expect(model.state == .fallback(.init(origin: pi.origin, reason: .unreachable, document: true)))
+				let fallback = try #require(theFallback(model))
+				#expect(
+					fallback.origin == pi.origin && fallback.document && fallback.navigation == nil
+						&& fallback.retry == .clear, "\(fallback)")
+				// Its number is the commit's `hello` to the cut document, after the one the page shown answered; which
+				// one depends on when the cut came, so only that it is later is known.
+				#expect(fallback.latestHello.map { $0 > answered } == true, "\(fallback)")
 				#expect(signInDocuments(pi) == 2 && pi.pages.filter { $0 == "/cut" }.count == 2, "\(pi.pages)")
 				#expect(model.state.offersShowAnyway)
 				model.showAnyway()
@@ -2045,7 +2159,7 @@ extension OnScreen {
 				defer { pi.hold(false) }
 				_ = model.page.load(pi.origin.appending(path: "w/next"))
 				try await until("the navigation under way") {
-					if case .shown(let shown) = model.state { return shown.navigating }
+					if case .shown(let shown) = model.state { return shown.navigation != nil }
 					return false
 				}
 				let latest = try #require(asked(model))
@@ -2488,7 +2602,7 @@ extension OnScreen {
 				}
 				try await until("the navigation ended") {
 					guard case .shown(let shown) = model.state else { return true }
-					return !shown.navigating
+					return shown.navigation == nil
 				}
 				#expect(model.state.isShown, "the page the Pi still shows")
 				#expect(signInDocuments(pi) == 1, "no new sign-in")
@@ -2626,7 +2740,7 @@ extension OnScreen {
 				#expect(model.state == .fallback(.init(origin: pi.origin, reason: .crashed, document: false)))
 				// Whichever comes first, the end or the failures: the failures asked the dead page fresh `hello`s, also
 				// under the fallback.
-				#expect(model.machine.latestHello == nil, "no hello to a page whose process ended")
+				#expect(model.state.latestHello == nil, "no hello to a page whose process ended")
 			}
 		}
 
@@ -2658,7 +2772,7 @@ extension OnScreen {
 					return false
 				}
 				try await ready(model)
-				guard case .loading(let loading) = model.state, loading.navigation?.readyMeanwhile == true else {
+				guard case .loading(let loading) = model.state, case .answered = loading.bridge else {
 					Issue.record("not ready during the navigation: \(model.state)")
 					return
 				}
@@ -2699,13 +2813,21 @@ extension OnScreen {
 			try await running(pi) { model, _ in
 				try await loaded(model, pi)
 				try await ready(model)
+				let answered = try #require(asked(model))
 				_ = try await model.page.callJavaScript("JSON.parse = () => { throw new Error('broken') }")
 				try await hello(model)
 				try await until("the fallback") { model.state.trouble == .notReady }
-				#expect(model.state == .fallback(.init(origin: pi.origin, reason: .notReady, document: true)))
+				let fallback = try #require(theFallback(model))
+				#expect(
+					fallback.origin == pi.origin && fallback.document && fallback.navigation == nil
+						&& fallback.retry == .clear, "\(fallback)")
+				// The retry's `hello`, said after the one the page shown answered: the latest, kept for Show anyway (how
+				// many the failed scripts said before it depends on their timing).
+				#expect(fallback.latestHello.map { $0 > answered } == true, "\(fallback)")
 				#expect(model.machine.recovered == false, "no recovery spent")
 				model.showAnyway()
-				#expect(model.state == .shown(.init(origin: pi.origin, asked: nil)))
+				#expect(
+					model.state == .shown(.init(origin: pi.origin, bridge: .silent(latestHello: fallback.latestHello))))
 			}
 		}
 
@@ -2870,7 +2992,7 @@ extension OnScreen {
 				#expect(opened.map(\.absoluteString) == [href], "the link's, not the script's or another app's")
 				#expect(other.pages.isEmpty, "the other site got no request")
 				#expect(
-					asked(model) != nil && model.state == .shown(.init(origin: pi.origin, asked: asked(model))),
+					asked(model).map { model.state == .shown(.init(origin: pi.origin, bridge: .asked($0))) } == true,
 					"the window stays")
 				#expect(model.page.url?.port == pi.port)
 			}

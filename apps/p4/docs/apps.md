@@ -188,14 +188,16 @@ An app fills it: a screen's title, `TitleBarTitle`; each of its buttons a `Title
 the title in tree order (the app frame's first, then the screen's) and folds what doesn't fit into ⋯ from the end, the
 same rule at both widths.
 
-The chrome adds its own items: π and the switcher first, the Plugins chip, the connection and the account last; they
-never fold. `appView`'s `frame` changes that (target §21):
+The chrome adds its own items: π and the switcher first, the Plugins chip, the connection, the command menu's button
+(the commands plugin's `CommandMenuButton`; on a phone the frame's first item instead, folding into ⋯ last) and the
+account last; they never fold. `appView`'s `frame` changes that (target §21):
 
 - `frame: "own"`: the app places `AppSwitcher`, `ChromeMenu` (the statuses) and `Account` itself and the chrome adds
   none; its main area has no padding, so the app insets what it draws. Its first item in tree order leads the bar
-  where the chrome's start items go, never folded; `ChromeMenu`, declared anywhere, shows at the bar's end. The coding
-  app's first item is the switcher and the sidebar's control on a desktop, ☰ on a phone (the switcher at its drawer's
-  head), and the person is at its rail's foot (`Account`'s `variant="compact"` in a collapsed sidebar).
+  where the chrome's start items go, never folded; `ChromeMenu`, declared anywhere, shows at the bar's end (with the
+  command menu's button on a desktop). The coding app's first item is the switcher and the sidebar's control on a
+  desktop, ☰ on a phone (the switcher and the command menu's button at its drawer's head), and the person is at its
+  rail's foot (`Account`'s `variant="compact"` in a collapsed sidebar).
 - `frame: "app"`: the app decides at run time with `useChrome(visible)` whether the chrome, bar included, shows (the
   game lab hides it from a child).
 
@@ -225,7 +227,7 @@ Never send the reader to the address without `?app=` yourself: the path's Opens 
 
 In the coding app the rail foot's gear opens Global settings. Pressing it again while Global settings is open
 does the same as Close. The title bar's gear opens settings for the
-current project, session or thing. Only Settings shows a path: `Settings › Global › p3 › Deploy fix`. The ancestors
+current project or thing; a session has none there, its Settings are its rail row's ⋯ Settings. Only Settings shows a path: `Settings › Global › p3 › Deploy fix`. The ancestors
 the reader is present in link to their Settings (in a menu when space runs out); the current name can be changed
 in place. Back undoes one move. Close returns to the view where the reader entered Settings, even after changing
 levels. With no previous view it shows the target's ordinary view or, for a target with none, the app's start. A
@@ -320,6 +322,21 @@ redesign changes views and CSS only, never the rules, the data or a plugin's con
   `P4_BROWSER_TESTS=1 CHROMIUM_BIN=… node --conditions=source --test --test-name-pattern="draws every state"
   plugins/coding/test/rail-view.test.ts`.
 
+### Searching messages from the rail
+
+The default Coding rail offers **Search messages** in the sidebar and the phone drawer. Search covers the Pi's
+readable indexed transcripts. The results keep their server order and show the session title, a permitted location
+when available, the message age and a snippet. Older messages may be missing. Clearing the field brings back the
+same rail folds.
+
+A live result follows an ordinary link to the current session path by ID. The Coding app piece
+`~c/<conversation>/~entry/<entry>` names the exact message in that conversation, even if the session's main
+conversation changes or the session itself is Coding's app root. The transcript keeps the reader's place when that
+conversation stays on screen.
+On a phone a new destination takes the drawer's history entry, so Back returns in one step.
+Choosing the same result again jumps back to that message in the current history step and closes the drawer if open.
+The transcript opens with ordinary Read admission and says when a message cannot be reached.
+
 ### The rail's extension points
 
 - **A group of your own:** `CodingRailSections`, `{ id, title?, order, section }`; Active is 10, Places 50. Its
@@ -341,8 +358,8 @@ redesign changes views and CSS only, never the rules, the data or a plugin's con
   session in its pane as the coding app shows it (header, area with its side views, subagents' bar, Things · N,
   composer), its header at the frame's top, not in the window's title bar. Its focused view and conversation are its
   own state, never the address (no history step: Back is the placing app's); its layout is the session's stored area,
-  as in the coding app; its settings button opens the session's Settings
-  face where moves go; several frames on one page keep theirs apart (`test/plugins/coding-frame-probe`).
+  as in the coding app; its header has no settings button (a session's Settings are the coding rail row's ⋯); several
+  frames on one page keep theirs apart (`test/plugins/coding-frame-probe`).
 
 ## Latency and cost
 

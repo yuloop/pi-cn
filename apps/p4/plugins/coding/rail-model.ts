@@ -138,8 +138,6 @@ export type RailSelection =
 export type RailState = {
 	/** Whether `row` is what the main area shows (a thing's row: that thing at its row's level). */
 	useSelected(row: RailRow): boolean;
-	/** Whether one of `rows` is what the main area shows (a level's older sessions: their fold opens by itself). */
-	useSelectedAmong(rows: readonly RailRow[]): boolean;
 	/** How level `workspace` stands. */
 	useOpening(workspace: WorkspaceId): Opening;
 };
@@ -218,8 +216,6 @@ export type RailModel = {
 	opensIn(row: RailRow, own: LevelFacts | undefined): OpensInApp | undefined;
 	/** The rows' menus: one object while what they are made of stays, so a memoized row may take it. */
 	readonly menus: RailMenus;
-	/** "+ New" offered on a row, given its own facts: a present workspace whose `makes` offers anything. */
-	newIn(row: RailRow, own: LevelFacts | undefined): boolean;
 	/** Whether the reader may make anything at a level, given its facts (its `makes` offers something). */
 	offersAny(facts: LevelFacts | undefined): boolean;
 	/** A present place's settings in the app (its ⚙: its Settings face); none for a session, a thing, an inert row. */
@@ -265,18 +261,13 @@ export function railMenusOf(inputs: MenuInputs): RailMenus {
 export type MenuLevels = { readonly own: LevelAnswer<LevelFacts>; readonly parent: LevelAnswer<LevelFacts> };
 
 /**
- * A level's rows: its sessions newest first (the first `RECENT`, the rest `older`), then its places by name; its
- * things are `RailModel.things`'.
+ * A level's rows: its sessions newest first, then its places by name; its things are `RailModel.things`'.
  */
 export type LevelModel = {
 	readonly workspace: WorkspaceId;
 	readonly sessions: readonly RailRow[];
-	readonly older: readonly RailRow[];
 	readonly places: readonly RailRow[];
 };
-
-/** How many of a level's sessions show before its "N older" fold. */
-export const RECENT = 5;
 
 /**
  * A level's things: living here, then from above, each in groups by kind (a group with one row draws the row, one with
@@ -335,6 +326,7 @@ export type MenuIconName =
 	| "move"
 	| "archive"
 	| "remove"
+	| "restore"
 	| "hide"
 	| "show";
 
@@ -358,7 +350,12 @@ export type MenuItem = {
 export type RailDialog =
 	| { readonly kind: "new"; readonly workspace: WorkspaceId }
 	| { readonly kind: "rename"; readonly name: string; rename(name: string, ctx: Context): Promise<unknown> }
-	| { readonly kind: "remove"; readonly row: RailRow; remove(ctx: Context): Promise<unknown> }
+	| {
+			readonly kind: "remove";
+			readonly name: string;
+			readonly removing: "workspace" | "thing";
+			remove(ctx: Context): Promise<unknown>;
+	  }
 	| { readonly kind: "share"; readonly workspace: WorkspaceId; readonly thing: ThingId | undefined }
 	| {
 			readonly kind: "move-workspace";
@@ -397,7 +394,6 @@ export function railModelOf(inputs: RailInputs): RailModel {
 		},
 		menus: inputs.menus,
 		offersAny: (facts) => (facts?.makes.length ?? 0) > 0,
-		newIn: (row, own) => holdsOwn(row) && (own?.makes.length ?? 0) > 0,
 		settingsOf: (row) =>
 			row.kind === "workspace" && row.presence.kind === "present" && row.workspaceKind !== SessionWorkspace.name
 				? inputs.links.href(targetOf(row), SETTINGS_FACE)
@@ -436,8 +432,7 @@ function levelModel(held: HeldLevel): LevelModel {
 	const rowOf = (child: ChildRow) => childRowOf(child, held.path);
 	const level: LevelModel = {
 		workspace: held.path.at(-1)!,
-		sessions: sessions.slice(0, RECENT).map(rowOf),
-		older: sessions.slice(RECENT).map(rowOf),
+		sessions: sessions.map(rowOf),
 		places: places.map(rowOf),
 	};
 	levelModels.set(held, level);
@@ -608,7 +603,7 @@ function itemsOf(row: RailRow, own: LevelFacts, parent: LevelFacts | undefined, 
 		icon: "remove",
 		danger: true,
 		kind: "dialog",
-		dialog: { kind: "remove", row, remove: call },
+		dialog: { kind: "remove", name: row.name, removing: row.kind, remove: call },
 	});
 	const renameItem = (call: (name: string, ctx: Context) => Promise<unknown>): MenuItem => ({
 		id: "pi.coding.rename",
@@ -632,26 +627,24 @@ function itemsOf(row: RailRow, own: LevelFacts, parent: LevelFacts | undefined, 
 				kind: "link",
 				href: inputs.links.href(target, { kind: "app", app: CodingApp }),
 			});
-		// A session's own settings are its header's ⚙ once open; what it makes, its own composer's.
-		if (row.workspaceKind !== SessionWorkspace.name) {
-			if (own.makes.length > 0)
-				base.push({
-					id: "pi.coding.new",
-					title: m("newThing"),
-					icon: "new",
-					danger: false,
-					kind: "dialog",
-					dialog: { kind: "new", workspace: row.workspace },
-				});
+		// What a session makes is its own composer's; its Settings are here, as a place's (its header has no ⚙).
+		if (row.workspaceKind !== SessionWorkspace.name && own.makes.length > 0)
 			base.push({
-				id: "pi.coding.settings",
-				title: m("settings"),
-				icon: "settings",
+				id: "pi.coding.new",
+				title: m("newThing"),
+				icon: "new",
 				danger: false,
-				kind: "link",
-				href: inputs.links.href(target, SETTINGS_FACE),
+				kind: "dialog",
+				dialog: { kind: "new", workspace: row.workspace },
 			});
-		}
+		base.push({
+			id: "pi.coding.settings",
+			title: m("settings"),
+			icon: "settings",
+			danger: false,
+			kind: "link",
+			href: inputs.links.href(target, SETTINGS_FACE),
+		});
 		const rename = own.may.rename;
 		// The root's stored name is no one's to read (names.md "The root"): no Rename for it.
 		if (rename !== undefined && row.workspaceKind !== Pi.name)

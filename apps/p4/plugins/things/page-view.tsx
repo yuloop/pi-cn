@@ -8,7 +8,7 @@
 // change of the frame's own (its bar, a sheet).
 
 import { Settings, useHostedRoute } from "@earendil-works/p4/v1/web";
-import { PageCurrent, type PageShown, targetKey, usePageStep } from "@earendil-works/p4/v1/web/kit";
+import { NamedCommandScope, PageCurrent, type PageShown, targetKey, usePageStep } from "@earendil-works/p4/v1/web/kit";
 import { useMemo } from "react";
 import { SettingsNavigation } from "./contract.web.ts";
 import { ErrorLine } from "./error-line.tsx";
@@ -32,7 +32,6 @@ export function PageViewPart({ page, current }: { readonly page: PageShown; read
 function Drawn({ page, current }: { readonly page: PageShown; readonly current: boolean }) {
 	switch (page.kind) {
 		case "loading":
-		case "me":
 		case "unknown":
 		case "nothing":
 			return null;
@@ -59,7 +58,16 @@ function App({
 	const { component: View } = page.app;
 	const { focus, path, root } = page;
 	// The frame renders this at every change of its own (its bar, a sheet): the app renders again only for its props.
-	return useMemo(() => <View focus={focus} path={path} root={root} route={route} />, [View, focus, path, root, route]);
+	// The app is a command scope of its own, the main scope's default child, as a target's view is (`HostedShown`).
+	const name = `app ${page.app.id}`;
+	return useMemo(
+		() => (
+			<NamedCommandScope name={name}>
+				<View focus={focus} path={path} root={root} route={route} />
+			</NamedCommandScope>
+		),
+		[name, View, focus, path, root, route],
+	);
 }
 
 /** A target's content with no app, its changes at the target's address in its face. */

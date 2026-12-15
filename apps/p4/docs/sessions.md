@@ -9,11 +9,12 @@ server and worker side.
 | --- | --- | --- |
 | server | `session.ts` the workspace kind; `agent-thing.ts` the agent thing over `store.ts`/`tables.ts`; `session-access.ts` (`SessionAccess`); `own-agent.ts` (the worker's object), `first-message-name.ts` (its naming); `facts.ts` (row facts); `start-pass.ts`, `sweep.ts`; `defaults.ts`; `presence.ts` (`SessionPresence`, `SessionHere`: who is here) | – |
 | worker | `holding.ts` (what the agent holds, and the session's objects: its `Workspace` and agent thing, held as its worker; a list published only while both are live), `tools.ts` (the agents' tools on session defaults: make, read and edit), `session-tools.ts` (on the session: make, read, edit, its `location` moving the agents from their next run), `settings.ts` (what it follows), `reporter.ts` (what it reports), `naming.ts` (the session's name from its first input), `start.ts`, `stop.ts` (a Stop counted, then aborted); `agent-conversation.ts`: `AgentConversation`, one follow per conversation | – |
-| page | `web.tsx`, `session-mark.tsx`, `status.ts` (`markOf`); the folder picker `location-picker.tsx` (`LocationPicker`, the start screen's pill its `look="pill"`), its choices `location-sheet.tsx` (Browse… the files plugin's `FolderPicker`), its words `location-words.tsx`; `session-location.tsx` (`SessionLocation`); `defaults-form.tsx` (the session defaults' rows) | `Transcript`, `SessionComposer`, `Composer`, `SenderLine`, `AttachDrop`, `toolCard`, `entryRenderer`, `composerPart` (`ComposerParts`); the view `pi.transcript.session` |
+| page | `web.tsx`, `session-mark.tsx`, `status.ts` (`markOf`); the folder picker `location-picker.tsx` (`LocationPicker`, the start screen's pill its `look="phrase"`), its choices `location-sheet.tsx` (Browse… the files plugin's `FolderPicker`), its words `location-words.tsx`; `session-location.tsx` (`SessionLocation`); `defaults-form.tsx` (the session defaults' rows) | `Transcript`, `SessionComposer`, `Composer`, `SenderLine`, `AttachDrop`, `toolCard`, `entryRenderer`, `composerPart` (`ComposerParts`); the view `pi.transcript.session` |
 
 The plugin's API is its contract files: `SessionWorkspace`, `AgentKind`, `ReadAt`, `SessionSummary` and
 `AgentConversation` come through `/v1/sessions`, `useMainConversation` and `useSessionAgent` through `/v1/web/sessions`,
-`modelOfferedCheck` through `/v1/server/sessions`, `placeOf` and `stopConversation` through `/v1/worker/sessions`;
+`modelOfferedCheck` through `/v1/server/sessions`, `placeOf`, `stopConversation`, `emptyQueue` and `ReturnsDoc` through
+`/v1/worker/sessions`;
 `conversationKey` is the harness plugin's (`/v1/harness`).
 
 **The main conversation** is a choice on the agent thing (target §9, "Who is main"): A's `main`, written by the
@@ -72,7 +73,7 @@ parent (`archiveWorkspace`), never a tick on A.
   (`self.list` without options), followed only while watched: a holder names them in its `read` (`useSessionAgent`'s),
   so its first answer carries them.
 - **One store, keyed by thing** (`store.ts`): A's row, each conversation's choices, each reported conversation. A's
-  `making` writes its row; `deleted` stops the worker, then the rows. A person's make (A's `made`, after the commit,
+  `making` writes its row; `deleted` retires it in the order below. A person's make (A's `made`, after the commit,
   from the make's own values: a refused make writes none, a retry nothing new) or move also writes their recent folder
   there (`pi.sessions.recent`, five per person and machine), which the folder picker's Recent reads through
   `RecentFolders { machine }` (the person's own only, a list). The server's readers of A's desired state (its own
@@ -82,6 +83,17 @@ parent (`archiveWorkspace`), never a tick on A.
   a `SessionId` (`sessionOf(workspace)` where a session's workspace is known as one); a defaults thing's a
   `SessionDefaultsId`, its row's `sessionDefaults`; times are `lastMessageAt`, `lastActivityAt`, a busy run's
   `startedAt`.
+
+### Permanent removal
+
+`AgentStore.remove` runs as part of A's `deleted` hook. It removes the worker and its data first (or leaves the data
+for the runner's next sweep if no runner is available), runs each `SessionRemoved` cleanup step in plugin order,
+then deletes A's row and its conversation and settings rows. A failing step leaves those rows, so the things layer
+can retry `deleted` with the same session id. Retrying starts from the first step, so every step must be safe to run
+again. Archiving runs none of these steps. Plugins absent when cleanup runs do not get a later call for that removal.
+
+The search plugin uses `SessionRemoved` to purge a session's indexed text. The registry and its step type are in the
+sessions server contract; their public API status and names are pending Mario's decision.
 
 ### Models and locations
 
@@ -111,7 +123,7 @@ main conversation's row or a registered subagent's (a whole report built before 
 included); the reporter sends nothing before the worker's settings are known. `setMain` refuses a subagent. The tool and its
 tasks are the subagents plugin's (target §9, "Subagents"), and so is their page: the bar and list (`SubagentsBar`) and a
 subagent's breadcrumb (`SubagentTitle`), which a host of the session's conversations places (the session's own view, the
-coding app's frame), read from A's lists as the page holds them (`useSessionAgent(session, ["subagents"])`; the
+coding app's frame), read from A's lists as the page holds them (`useSessionAgent(session, ["subagents", "main"])`; the
 archived fold holds `archivedSubagents` only while open), a subagent's breadcrumb and composer from its own
 `ConversationChoice` (its name, model choice and whether it is archived, by key). The host binds its session view to a subagent's conversation
 (`~c/<conversation>`: in the coding app its header, its own area and its composer; header items and side entries get
@@ -119,7 +131,9 @@ the `conversation`) and gives what it shows its opener (`OpenConversationProvide
 `SessionLocation` takes the subagent's `conversation`.
 
 A Stop (`stop.ts`, `stopConversation`) is a commit counting it in the conversation's `pi.sessions.stops`
-(`StopsDoc`), then Durable's abort. A person's Stop (`AgentConversation.abort`) and an archive's (the subagents'
+(`StopsDoc`), then Durable's abort, then a commit keeping the people's typed messages it withdrew (the abort answers
+them) in `pi.sessions.returns` (`ReturnsDoc`) for their senders' composers; an archive's empties what stays queued
+after it (`emptyQueue`). A person's Stop (`AgentConversation.abort`) and an archive's (the subagents'
 follower) go through it, so the subagents' carriers report a stop that ended several inputs once (target §9,
 "Subagents"); the main agent's own `stop` of a subagent aborts directly, quieted.
 
@@ -166,6 +180,51 @@ row and starts each session whose row reports work or a wake (`SessionStart`). O
 through a Selection of `SessionWorkspace` held as the server (the backup's `LiveSessions`, target §9); nothing there
 starts a worker.
 
+### Searching transcripts
+
+`SessionSearch` (proposed `/v1/search`) finds committed message text, not titles. It returns the exact session,
+conversation and entry ids, with a snippet and the session's current name and path. Search checks the Read tick
+from `SessionAccess` before ranking and limiting the matches. It never opens a worker or restores a session.
+
+Access and metadata are read anew on each search and rechecked for the sessions in the final results. The index
+and access store are separate, so the response is not a single snapshot over concurrent writes to both.
+The `/v1/search` contract is proposed under [ERNDL-1634 Session search](https://linear.app/earendil/issue/ERNDL-1634/session-search)
+and pending Mario's decision.
+
+Coding's live search links pass their conversation and committed entry to the transcript. `Transcript`'s optional
+`revealEntry` uses that conversation's ordinary Read hold. `ConversationModel.reveal` confirms the ID on a descending
+page and gets context on an ascending page, with at most 34 and 33 records requested respectively. It uses the actual
+preceding ID as the page boundary and merges the window into the live transcript. When the current Read hold already
+has the ID, it can position the list without those reads. Opened at a message, the transcript offers controls to load
+earlier and intervening history. The list positions and marks the rendered entry once per activation, opens a collapsed
+input, and shows answer text normally grouped under Steps. Leaving cancels an outstanding read. Returning to an
+unfinished activation resumes it. Back and reload can restore a committed scroll anchor from a bounded read around its
+entry when that row is missing from the held window.
+An anchor saved while an answer streamed resolves to the committed row when the loaded answers identify it uniquely.
+
+#### The search index
+
+`pi.search` indexes committed user and assistant text while a worker is open; it does not start workers. The worker
+(`plugins/search/worker.ts`, `catchUp`) reads each Durable page once per scan attempt and sends smaller batches.
+An oversized message goes alone, intact. An interrupted scan discards the in-memory page and resumes from SQLite's
+last acknowledged bookmark. A failed conversation does not block the others. Each wake gets one delayed retry without
+keeping the worker busy; a second failure leaves the work pending until another transcript or settings change,
+reconnect, or worker start.
+
+The index is derived data in `server/search.sqlite`, outside Radius backups. A live apply can reopen a compatible
+index, but a missing or incompatible one needs a server restart. Archiving keeps the indexed text. Permanent removal
+uses `SessionRemoved` to purge it and write a marker rejecting late batches; an unavailable index makes the cleanup
+retry with the agent thing's deletion hook. The index and things store do not share a transaction: power loss can
+roll back an index cleanup that the things store recorded as done.
+
+Durable and the index also recover independently. If a worker opens a conversation and finds the index bookmark
+beyond Durable's recovered end, `SearchDatabase.trim` removes just the stale tail and fences old batches. This cannot
+detect a lost tail whose entry IDs were already reused, or rows orphaned by loss of an entire conversation. Those
+rows can still appear in search and collide with reused entry IDs.
+
+If you manually remove `pi.search`, it no longer cleans up its index. Before reinstalling, if sessions might have
+been permanently removed in the meantime, stop the server and remove the old index file and its SQLite sidecars.
+
 ### The transcript
 
 **`AgentConversation { session, conversation }`** (`pi.sessions.agent-conversation`) on the worker,
@@ -174,14 +233,15 @@ references, mentions' expansions emptied), `entries(query)` (earlier pages, at m
 `submit({ parts, whenBusy, requestId })` (words and mentions; `whenBusy`, how it reaches the agent while it works:
 `steer`, at its next step, or `followUp`, once the run ended), `withdraw({ item })` (takes back a queued input, by its item id in
 `pi.inbox`, through Durable's abort of a queued submission: `withdrawn`, or `gone` when the run already took it from the
-queue), `end({ submission })` (where an input stands now: `queued`, `placed` or `withdrawn`), `abort()`. One local object per
-conversation follows Durable's view once, however many people read it. Its contract is at version 6: a page's holder
+queue), `returns()` and `take({ item })` (the caller's queued messages Stops withdrew, each taken back once), `abort()`.
+One local object per
+conversation follows Durable's view once, however many people read it. Its contract is at version 7: a page's holder
 built against an older version gets `contract_mismatch` and reloads.
 
 **Only its sender takes a queued input back** (`withdraw` checks the queued item's author against the caller, by
 person: any of their sign-ins), never a holder of Stop: Stop withdraws every person's queued input at once (each
-sender's composer sees its own leave the queue, asks `end`, and puts one a Stop withdrew back into the draft, in queue
-order, `transcript/taken-back.tsx`; agents' and plugins' inputs are kept queued for the next run, Durable's `onAbort:
+Stop keeps each person's in the conversation's `ReturnsDoc`, `stop.ts`, and a composer of theirs takes them back into
+the draft, in queue order, on any device, `transcript/taken-back.ts`; agents' and plugins' inputs are kept queued for the next run, Durable's `onAbort:
 "keep"`), a person's own
 message is theirs alone. The session's own worker and the server are refused, as for `submit`.
 
@@ -191,7 +251,9 @@ message is theirs alone. The session's own worker and the server are refused, as
 for earlier entries at every scroll frame), and so does a watch of the view that failed. The feed's `view` is `unknown` on the wire: cast it to `ConversationView | null` (`/v1/web`, with
 `EntryRecord`); it holds a window of the newest 50 to 100 entries. Rows are built from the entries only when they
 change, never per token; the streaming answer and queued
-inputs are a live tail. Another plugin draws its own entry kind with `entryRenderer(self, Entry, Render)` and its tool's
+inputs are a live tail. An exact message or saved committed scroll anchor outside the loaded entries uses a bounded
+read around the entry. The gaps left by these reads wait for **Load more**, including when the exact address is left.
+Placing a message does not pull in earlier pages. Scrolling near the loaded start or pressing **Load earlier messages** does. Another plugin draws its own entry kind with `entryRenderer(self, Entry, Render)` and its tool's
 card with `toolCard(self, name, card)`; a drawn input of its kind (placed by the harness with its author) is a message
 by that author, the renderer drawing its body (`rows/entry-row.tsx`, `DrawnBody`; queued in `rows/live-rows.tsx`).
 
@@ -228,12 +290,18 @@ has no answer row: its run's line reports it shown (`answeredAt`), as the read m
 A picture in a message or a call's result opens the transcript's picture viewer (Elanor's `ImageViewer`,
 `picture-viewer.tsx`; one per transcript and per steps view, outside the rows) as a sheet, so Back closes it; it steps
 through that message's or result's pictures, also those its grid counts instead of showing. A picture whose bytes
-failed says so on its cell, with Retry.
+failed says so on its cell, with Retry. A press on a picture is a quick look everywhere; a file's way is its chip. A
+result's pictures that are its card's file (`ToolCard.file`: a read of a picture) carry the file's path, so the viewer
+saves them under its name and offers Open in tab, which closes the sheet first and then opens the file as its chip
+would, once the conversation's path reader found it (`path-mentions.ts`); opened while the sheet is open, on a phone
+the steps view leaves as the File pane shows and its sheet's close takes the page back over the move. The steps view
+reads paths as the transcript does (a path reader, `KnownMentions` and `PathMentions` of its own), so a step whose
+card names its file opens with the file's chip (`call-parts.tsx`, `StepFile`).
 
 **How much of a turn shows is the reader's** (a personal preference):
 `DetailLevel` (`transcript/detail.ts`, `pi.transcript.detail`, 1 to 4, default 2), declared by the transcript's server
-facet and edited on /me (`detail-picker.tsx`); `committedRows` and `tailRows` take it. 1: only the turn's answer and its
-results (in-place ones join those after the answer); its notes (texts calls follow: `note` steps), thinking and calls
+facet and edited in the person's own modal route (`detail-picker.tsx`); `committedRows` and `tailRows` take it. 1: only
+the turn's answer and its results (in-place ones join those after the answer); its notes (texts calls follow: `note` steps), thinking and calls
 on one line per turn, and the answer being written has no row (it may still turn out to be a note) until it is
 committed. 2: as described above. 3: each answer's thinking a closed `thought` row of its own
 (`rows/thought-row.tsx`), only runs of calls on lines. 4: thinking open, and each call a `step` row of its own
@@ -283,7 +351,7 @@ in `movement.scroll`'s time, at once under reduced motion), keeps the focus wher
 press and a release once there.
 
 **Components** (the transcript's tokens, `/v1/web/transcript`, swappable one by one):
-- `Transcript { session, conversation, onShown?, onQuote? }`: the rows only. No Read: it says so. The reader's own
+- `Transcript { session, conversation, revealEntry?, onShown?, onQuote? }`: the rows only. No Read: it says so. The reader's own
   queued messages (with Send) have Edit and Cancel (`rows/live-rows.tsx` `OwnQueued`): on a desktop quiet icons beside
   the bubble (Elanor's `Message.Actions`, Max's Message spec), on a phone a tap on the bubble opens them as a menu
   below it. Both call `withdraw`; Edit then puts the message's words and mentions back into the composer's draft
@@ -370,7 +438,7 @@ press and a release once there.
   app's frame wrap their conversation in it, the start screen its block (`attach-drop.tsx`).
 
 **The folder picker** (`LocationPicker`, target §18; its words `LocationWords`): one component wherever a machine and
-folder are chosen, the start screen (`look="pill"`, picked for one session's make only: a pick never changes the
+folder are chosen, the start screen (`look="phrase"`, picked for one session's make only: a pick never changes the
 Defaults it starts from), a project's make step, the session defaults' rows
 and where backups go (settings rows). It reads the machines through `useMachines` (`Machines`, the rows' `status`
 greying an offline one), the home through a held `Files { workspace, machine }` (its `home()`, asked once per reference

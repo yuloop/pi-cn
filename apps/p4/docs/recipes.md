@@ -938,11 +938,12 @@ self.contribute(SessionParts, [
 ]);
 ```
 
-- `header` items show before the gear, every plugin's, in plugin order. Each `side` entry gets a toggle in the header
-  and opens as a view of the session's area: beside the transcript, as a tab, or wherever the person drags it. An
-  entry that only opens at something (the File pane, at a file) takes `opens: "open"`: no toggle; `placement`
-  `"below"` opens it the first time under the transcript, `"grouped"` with its own other tabs, else in a pane of its
-  own right beside the transcript. `tabs: "each"` gives it a tab per piece (the File pane: a tab per file, titled by
+- `header` items show in the session's header, every plugin's, in plugin order. Each `side` entry is offered in the
+  "+" menu after each pane's tabs (on a phone, the "+" chip after the strip's views; one with one tab only while it
+  isn't open) and opens as a view of the session's area as its placement says, from the pane whose "+" the person
+  used (below it, or beside it: a tab of the pane right of it, else a new pane to its right), else from the transcript, or wherever the person drags it. An entry that only opens at something (the File pane, at a file)
+  takes `opens: "open"`: not in the menu; `placement` `"below"` opens it the first time under the transcript,
+  `"grouped"` with its own other tabs, else in a pane of its own right beside the transcript. `tabs: "each"` gives it a tab per piece (the File pane: a tab per file, titled by
   `tabTitle`, the file's name); left out, one tab whose piece moves.
 - The token's part is `<plugin>.<short>`: the address carries the focused entry's, `~side/<part>/<piece…>`.
 - A side entry's piece is its own: declare its `RouteShape` of the token's type (as a view's), read `route.value`,
@@ -2176,7 +2177,7 @@ Its agents live in its fixed agent thing; a person with Send there writes to the
 (`/v1/sessions`), one conversation of the session on its worker: `submit({ parts, whenBusy, requestId })` (Send:
 words, and mentions as
 `{ kind: "mention", type, subject, label }`; `whenBusy` how it reaches an agent that is working, `"steer"` at its next
-step or `"followUp"` once its run ended), `abort()` (Stop), `end({ submission })` (where a queued input stands now). The first hold
+step or `"followUp"` once its run ended), `abort()` (Stop), `returns()` and `take({ item })` (the caller's queued messages a Stop withdrew). The first hold
 starts the worker.
 
 ```ts
@@ -2348,9 +2349,10 @@ describe("a secret", () => {
   does not become eligible by being installed.
 - Secrets stores authenticated ciphertext and the vault's expected key fingerprint; the file vault stores its one
   32-byte key. A Chord backup carries ciphertext and the fingerprint, not the key. Keep and restore the key file
-  separately; a Pi restored without it adopts the new Pi's vault and drops what it can't read, for good: the owner's
-  choice and a recovery key are planned ([ERNDL-1812](https://linear.app/earendil/issue/ERNDL-1812); target §15, "A
-  restore's carry-over"). Whether a value can't be had here: `valueUnavailable(error)` (`vault-failed` passes on).
+  separately, or the owner's recovery key (the key as text, Settings' This Pi), typed on the restore card and checked
+  and written before the restart; a Pi restored without its key adopts the new Pi's vault and drops what it can't read
+  (target §15, "A restore's carry-over"). Whether a value can't be had here: `valueUnavailable(error)` (`vault-failed`
+  passes on).
 - A successful write promotes pending Things metadata only after its ciphertext exists. Before going live Secrets
   removes abandoned reservations and provisional ciphertext and sweeps encrypted rows with no committed `things.secrets`
   record.
@@ -2893,6 +2895,8 @@ import { TitleBarItem, TitleBarTitle } from "@earendil-works/p4/v1/web/chrome";
   `useLinks()`), a control. A Settings screen's title is `SettingsPath` (`/v1/web`): its places are links to their
   Settings.
 - In a hosted view (a pane's view) both render nothing: only the page's top view fills the bar.
+- A control on every page, not one screen's, is a `TitleBarItem` your page hold renders ([`page.md`](page.md) "Phone
+  and desktop"): it shows after the app's and the screen's items and folds first.
 - The chrome adds its own items (π and the switcher, the statuses, the account) unless your app places them itself
   (`frame: "own"`, [`apps.md`](apps.md) "The chrome around an app").
 
@@ -3037,7 +3041,7 @@ import { messages } from "./messages.ts";
 - A call people should see without opening anything: `standalone: true`. A script's call of the tool is then also a
   row of its own right after the script's, drawn by `callDetail`; a top-level call is a card row outside the activity.
 - To react when a call ends while someone watches (not on a reload): `arrived(call, { reader, side })`, once per call
-  that ends without error; the agents' `open` opens its thing for the person it was shown to there
+  that ends without error; the agents' `open` opens its thing for everyone viewing there
   (`apps/p4/plugins/harness/open-card.tsx`).
 
 Test: `apps/p4/plugins/transcript/test/transcript-view.test.ts`, "tool cards", with the probe's card

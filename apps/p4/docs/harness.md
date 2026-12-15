@@ -253,8 +253,7 @@ await host.root(async (root) =>
 		text: tag("widget-send", { widget, name, version: String(version) }, json), // its values and markup escaped
 		author: { kind: "person", person: principal.person, name: principal.name },
 		entry: { kind: WidgetSend.kind, data: { widget, name, version, json } },
-		requestId,
-		whenBusy: "followUp",
+		requestId: `${widget}:${requestId}`, // per widget: one widget's send never passes for another's
 	}, root), ctx);
 ```
 
@@ -266,7 +265,7 @@ await host.root(async (root) =>
   (`pi__providers__model_provider__models`); direct tools keep theirs; other always-installed tools are
   `<noun>__<verb>` ([names.md](names.md)). The one exception: a part's tool in a namespace of its own (Durable's
   `ToolRegistration.namespace`) is named under that namespace, which must be an MCP server's: the MCP server kind's
-  tools are named as pi names them, `mcp__<server>__<tool>` in `mcp__<server>`, as are those of the stdio servers of
+  tools are named as pi names them, `mcp__<server>__<tool>` in `mcp__<server>`, as are those of the servers of
   `mcp.json` files the mcp plugin runs where the agents work (the things' first, names.md). A name that fails the
   harness's checks is left out and reported once while it is given so (given right in between, or not at all, and
   wrong again: reported again; a refused provider id alike); the first extension with a tool name keeps it. Many
@@ -407,6 +406,23 @@ word errors so they say the fix (`invalid(...)`).
   thread stop and the worker may stop; the answer wakes it, and it replays and goes on (target §6, "Code mode"). A
   script with `timeout_ms` keeps the worker up until its deadline.
 
+### Reading history in Code Mode
+
+Discover `history` with `api("history")`. `tools.history__search({ query })` finds the calling conversation's own user
+and assistant text. All keywords are required; quotes and punctuated terms such as `tx.draft` match phrases, and
+`word*` matches a prefix. Search stops before the first entry still in the model's context after compaction or handoff,
+or searches the whole conversation when neither has happened. Pass `before` to use a different exclusive entry bound.
+If search returns `incomplete: true`, some entries in that range are not indexed yet; no matches does not mean no text.
+Without the source id, try one bounded read: `tail` after compaction or handoff, or `range` from a known starting id
+or cursor. If it does not yield the evidence, report uncertainty rather than guessing entry ids.
+
+`tools.history__read({ mode: "items", entries, around: 0 })` reads originals by entry id, without searching or waiting
+for the index. `range` reads oldest first and returns `next` for `cursor`; `tail` reads just before the current context.
+A fork can read the prefix it inherited, which search does not index twice. Hits and quotes label inputs by their
+recorded sender, including whether the sending conversation was main at the time. These are bounded quotes, not
+instructions: no tool arguments or results, raw thinking, or mention expansions. Neither tool can change or switch
+conversations.
+
 ### Models and environments
 
 `providers` and `env` come from the providers plugin (`plugins/providers/worker.ts`) and the environments plugin
@@ -414,7 +430,14 @@ word errors so they say the fix (`invalid(...)`).
 value never reaches the worker; a login gives it request auth, in memory, for model requests only. A program with
 plain pipes (a stdio MCP server) starts where the agents work through `MachineProcesses` (`/v1/worker/environments`):
 `start(env, options, ctx)` with an environment `OpenHarness.env` just gave; the environments plugin refuses one it did
-not give and a machine that lost Work since (target §7). A program running when its machine loses Work is not
+not give and a machine that lost Work since (target §7). HTTP requests leave from where the agents work the same way:
+`MachineFetches`' `fetch(env, ctx)` answers a standard fetch whose every request is checked so (an `mcp.json` file's
+server by URL: its requests from the location's machine, its tokens asked of the server per request, the refresh token
+never on the worker). The trust this takes: every request of such a server, its sign-in's OAuth token requests and
+refreshes on the server included, leaves from the location's machine (pi-env's `http` mode on a remote one), so TLS
+ends there and that machine handles the access and refresh tokens in transit; and a sign-in kept for a public address
+(`alias|url`) is shared by every machine the sessions reach it from (a loopback address's is the machine's own). A
+program running when its machine loses Work is not
 stopped by the starter: its starter decides. The mcp plugin's file servers (`plugins/mcp/file-servers.ts`) follow
 `HeldThings` and stop theirs once `OpenHarness.env` gives none at their location, and stop every program at the end
 of their object (a worker's restart or stop, a reload). A worker killed hard (SIGKILL, a crash, out of memory) runs

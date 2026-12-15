@@ -1,17 +1,22 @@
-// A version as the widget route serves it into its frame: the stored HTML after the bridge script, under its own CSP.
+// A version as the widget route serves it into its frame: the stored HTML after the bridge scripts, under its own CSP.
 // The sandbox gives it an origin of its own, so it reaches none of the Pi's sign-in, storage or objects; no forms,
 // popups or top navigation. It may load https resources (a chart library from a CDN, a font). The bridge posts to the
-// view and takes from it, from its parent window only, code to run (`run`) and the answers to the widget's sends
-// (`pi.send`).
+// view and takes from it, from its parent window only, code to run (`run`), the answers to the widget's sends
+// (`pi.send`) and the widget's state (`pi.state`). `pi.state`'s module (`state-bridge.ts`, 40 KB with Chord Delta) is
+// no part of the page: it is in the plugin's web bundle, which the browser caches, and the view posts its code into the
+// frame once the bridge listens (a script from the Pi's route would be another site's request from the frame's opaque
+// origin, and Chord serves no bytes to one). Until it runs, `pi.state` queues what the widget asks of it.
 
-import { SEND_MAX } from "./contract.ts";
-import { BRIDGE_CHANNEL } from "./own.ts";
+import { ERROR_MAX, SEND_MAX } from "./contract.ts";
+import { BRIDGE_CHANNEL, STATE_GLOBAL } from "./own.ts";
 
 /**
  * The bridge, run before the widget's own scripts: errors go to the parent (`own.ts`, `BridgeMessage`), each text cut to
  * 2,000 characters, then `ready` once it listens. It runs the code the parent sends (the body of an async function) and
  * posts its answer as JSON text; `pi.send(value)` posts `value` as JSON text (a value past `SEND_MAX` is refused at
- * once) and settles when the parent says it was delivered. The widget's own address (its one-time token in it, new at
+ * once) and settles when the parent says it was delivered. `pi.state` is `state-bridge.ts`'s, once the parent posted
+ * its module's code (run here: it leaves its factory on the global, given this channel); until then it queues watches,
+ * reads and changes, and hands them over then. The widget's own address (its one-time token in it, new at
  * every open) reads as `widget` in an error's text, so one error is one text however often the widget is opened (the
  * store keeps each text once).
  */
@@ -20,7 +25,7 @@ const BRIDGE_SCRIPT = `(() => {
 	const post = (message) => { try { parent.postMessage({ channel, ...message }, "*"); } catch {} };
 	const here = String(location.href);
 	const unaddressed = (text) => text.split(here).join("widget");
-	const text = (values) => unaddressed(values.map((value) => { try { return typeof value === "string" ? value : value instanceof Error ? String(value.stack || value) : JSON.stringify(value); } catch { return String(value); } }).join(" ")).slice(0, 2000);
+	const text = (values) => unaddressed(values.map((value) => { try { return typeof value === "string" ? value : value instanceof Error ? String(value.stack || value) : JSON.stringify(value); } catch { return String(value); } }).join(" ")).slice(0, ${ERROR_MAX});
 	const error = (source, values) => post({ kind: "error", source, text: text(values) });
 	const original = console.error;
 	console.error = (...values) => { error("console", values); original.apply(console, values); };
@@ -35,15 +40,43 @@ const BRIDGE_SCRIPT = `(() => {
 			try { json = value === undefined ? undefined : JSON.stringify(value); } catch (error) { throw new Error("The value is not JSON: " + (error && error.message)); }
 			post({ kind: "answer", id, ok: true, json });
 		} catch (error) {
-			post({ kind: "answer", id, ok: false, error: unaddressed(String((error && error.stack) || error)).slice(0, 2000) });
+			post({ kind: "answer", id, ok: false, error: unaddressed(String((error && error.stack) || error)).slice(0, ${ERROR_MAX}) });
 		}
 	};
 	const sending = new Map();
 	let sends = 0;
+	const stateHeard = [];
+	let stateImpl;
+	const early = { watches: [], gets: [], changes: [] };
+	const state = Object.freeze({
+		get value() { return stateImpl ? stateImpl.value : undefined; },
+		get pending() { return stateImpl ? stateImpl.pending : 0; },
+		get: () => stateImpl ? stateImpl.get() : new Promise((resolve) => early.gets.push(resolve)),
+		watch: (watcher) => {
+			if (stateImpl) return stateImpl.watch(watcher);
+			const watch = { watcher, stop: undefined, stopped: false };
+			early.watches.push(watch);
+			return () => { watch.stopped = true; if (watch.stop) watch.stop(); };
+		},
+		change: (change) => stateImpl ? stateImpl.change(change) : new Promise((resolve, reject) => early.changes.push({ change, resolve, reject })),
+	});
+	const startState = (code) => {
+		if (stateImpl) return;
+		new Function(code)();
+		const make = globalThis[${JSON.stringify(STATE_GLOBAL)}];
+		try { delete globalThis[${JSON.stringify(STATE_GLOBAL)}]; } catch {}
+		stateImpl = make({ post, listen: (heard) => { stateHeard.push(heard); } });
+		for (const watch of early.watches) if (!watch.stopped) watch.stop = stateImpl.watch(watch.watcher);
+		for (const resolve of early.gets) stateImpl.get().then(resolve);
+		for (const { change, resolve, reject } of early.changes) stateImpl.change(change).then(resolve, reject);
+		early.watches = []; early.gets = []; early.changes = [];
+	};
 	addEventListener("message", (event) => {
 		if (event.source !== parent) return;
 		const message = event.data;
 		if (!message || message.channel !== channel) return;
+		if (message.kind === "state-module" && typeof message.code === "string") startState(message.code);
+		if (message.kind === "state" || message.kind === "changed") for (const heard of stateHeard) heard(message);
 		if (message.kind === "run" && typeof message.id === "string" && typeof message.code === "string") run(message.id, message.code);
 		if (message.kind === "sent" && sending.has(message.id)) {
 			const { resolve, reject } = sending.get(message.id);
@@ -61,7 +94,7 @@ const BRIDGE_SCRIPT = `(() => {
 		sending.set(id, { resolve, reject });
 		post({ kind: "send", id, json });
 	});
-	Object.defineProperty(globalThis, "pi", { value: Object.freeze({ send }), enumerable: false });
+	Object.defineProperty(globalThis, "pi", { value: Object.freeze({ send, state }), enumerable: false });
 	post({ kind: "ready" });
 })();`;
 
@@ -69,7 +102,7 @@ const BRIDGE_SCRIPT = `(() => {
  * The widget route's CSP but who may frame it (`frameHeaders`): https resources and inline code (a widget is one file),
  * nothing from the Pi's origin, no frames, forms or plugins, and sandboxed with scripts and modals but without
  * `allow-same-origin`, which gives it an opaque origin of its own. `'unsafe-eval'` because charting and templating
- * libraries compile code at run time.
+ * libraries compile code at run time, and `pi.state`'s module runs from the code the view posts.
  */
 export const FRAME_CSP = [
 	"default-src 'none'",
@@ -91,7 +124,7 @@ export const FRAME_CSP = [
  * What a framed version's answer adds: its CSP (the route's replaces the widget's), framed by the Pi's own page and by
  * the request's framer (the Radius shell around the Pi's page: `frame-ancestors` is checked against every ancestor).
  * With a framer, `frame-ancestors` alone speaks (`X-Frame-Options` names no origin); without one, `SAMEORIGIN`
- * replaces Chord's default `DENY`, as the Files widget route does.
+ * replaces Chord's default `DENY`, as Files' page route does.
  */
 export function frameHeaders(framer: string | undefined): Readonly<Record<string, string>> {
 	if (framer === undefined) {
@@ -101,13 +134,15 @@ export function frameHeaders(framer: string | undefined): Readonly<Record<string
 }
 
 /**
- * `html` with the bridge at the top of its head, else right after its doctype (a script before it would put the widget
- * in quirks mode), else at its start; the stored HTML unchanged.
+ * `html` with the bridge in front of everything but a leading doctype (a script before it would put the widget in quirks
+ * mode): the parser puts a script there into the head, before the widget's own scripts, whatever the widget's markup
+ * holds (a `<head>` in a comment or an attribute is no place to look for one). The stored HTML unchanged.
  */
 export function framedPage(html: string): string {
 	const script = `<script>${BRIDGE_SCRIPT}</script>`;
-	const before = /<head(?:\s[^>]*)?>/i.exec(html) ?? /^\s*<!doctype[^>]*>/i.exec(html);
-	if (before === null) return `${script}${html}`;
-	const at = before.index + before[0].length;
+	// Only what may come before a doctype: white space and comments, then `<!doctype …>`, whose name is a word.
+	const doctype = /^(?:\s|<!--[\s\S]*?-->)*<!doctype\s+html\b[^>]*>/i.exec(html);
+	if (doctype === null) return `${script}${html}`;
+	const at = doctype[0].length;
 	return `${html.slice(0, at)}${script}${html.slice(at)}`;
 }

@@ -171,7 +171,7 @@
 	overflow: auto;
 }
 
-/* Global settings, the rail's things switch and a session's active side toggles, while on: the neutral fill of a
+/* Global settings and the rail's things switch, while on: the neutral fill of a
  * selected row (the rail's), never the accent, which marks a current selection, not a switch left on. The fill is a
  * background, which forced colours drop: an edge says it then, in the selection's colour, and in a boundary's strength
  * for a person who asks for more contrast; transparent otherwise. Elanor's icon button has no border and sizes its
@@ -198,7 +198,7 @@
 }
 
 /* On a phone the bar's buttons, also those folded into ⋯, are touch targets, as the chrome's own (48 px, Elanor's
- * x-large size): ☰, settings, the side toggles. */
+ * x-large size): ☰, settings. */
 @media (width < 48rem) {
 	:is([data-title-bar], [data-title-bar-panel]) .gear,
 	.railOpen {
@@ -321,6 +321,13 @@
 	padding-inline: var(--semantic-dimension-space-padding-small);
 }
 
+/* The command menu's button at the drawer head's end. */
+.railSearch {
+	display: inline-flex;
+	flex: none;
+	margin-inline-start: auto;
+}
+
 .sidebar:not([data-collapsed]) {
 	--rail-row-end: var(--semantic-dimension-space-padding-x-small);
 	min-inline-size: calc(14rem + var(--semantic-dimension-space-padding-x-large));
@@ -406,7 +413,7 @@
 	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
 
-/* Chat and the views: the strip's tabs; Chat keeps its place, the views take the room left. */
+/* Chat, the views and the "+" after them: the strip's room but for Things · N. */
 .stripTabs {
 	display: flex;
 	flex: 1 1 auto;
@@ -415,8 +422,24 @@
 	min-inline-size: 0;
 }
 
-.stripTabs > :first-child {
+/* Chat and the views: the strip's tabs, as wide as they are, so the "+" follows the last; Chat keeps its place, the
+   views take the room left. */
+.stripList {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.stripList > :first-child {
 	flex: none;
+}
+
+/* The "+" adding a view: an icon chip kept in sight after the views. */
+.addChip {
+	flex: none;
+	cursor: pointer;
 }
 
 /* The views between Chat and Things · N: one row scrolling sideways with the platform's momentum, no scrollbar, never
@@ -519,7 +542,7 @@
 .startComposer {
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-large);
+	gap: var(--semantic-dimension-space-gap-medium);
 	inline-size: 100%;
 	max-inline-size: 38.75rem;
 	min-block-size: 100%;
@@ -542,31 +565,77 @@
 	color: var(--semantic-color-text-secondary);
 }
 
+/* The first-login ask once a send found no model: a card, as Home's boxes; gone while it draws nothing. */
+.startLogin {
+	padding: var(--semantic-dimension-space-padding-large);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.startLogin:empty {
+	display: none;
+}
+
 /*
- * The start screen's Where and machine·folder under the question: two centred lines, Where alone on the first (its
- * whole name up to 16rem, truncating past that), the machine·folder alone on the second (truncating past the row).
+ * The start screen's sentence under the question, "Start a session in <place>, working in <folder on machine>": centred,
+ * in the secondary type, its words quiet and its pickers in the text colour. Too narrow for one line, it wraps between its
+ * halves (each a no-wrap group), the place's name truncating past 16rem, the machine › folder past the row.
  */
 .startPlaces {
 	display: flex;
-	flex-direction: column;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	column-gap: var(--semantic-dimension-space-gap-x-small);
+	row-gap: var(--semantic-dimension-space-gap-xx-small);
+	inline-size: 100%;
+	min-inline-size: 0;
+	/* Set apart from the question above it, closer to the composer it configures. */
+	margin-block-start: var(--semantic-dimension-space-gap-medium);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.startPart {
+	display: inline-flex;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-xx-small);
-	inline-size: 100%;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.startWords {
+	flex: none;
+	white-space: nowrap;
+}
+
+/* The comma closing the first half sits right after the place's ⌄. */
+.startEnd {
+	flex: none;
+	margin-inline-start: calc(-1 * var(--semantic-dimension-space-gap-xx-small));
+}
+
+.startPart > :not(.startWords, .startEnd) {
 	min-inline-size: 0;
 }
 
-.startPlaces > :first-child {
-	max-inline-size: min(16rem, 100%);
+/* The pickers (Where, and the sessions plugin's folder pill or its read-only words) read as the sentence's emphasised
+ * words: its type in the emphasis weight, with a slim ghost padding. */
+.startPart :is(.whereTrigger, [data-sessions-location], [data-sessions-location-words]) {
+	padding-inline: var(--semantic-dimension-space-padding-xx-small);
+	font: inherit;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
 }
 
-.startPlaces > :nth-child(2) {
-	max-inline-size: 100%;
+/* Their ⌄ quiet, as the sentence's words. */
+.startPart :is(.whereTrigger, [data-sessions-location]) > :last-child {
+	color: var(--semantic-color-icon-secondary);
 }
 
 /* The Where trigger in the model picker's text colour (a picker, not a link), its name truncating. */
 .startPlaces .whereTrigger {
 	min-inline-size: 0;
-	max-inline-size: 100%;
+	max-inline-size: min(16rem, 100%);
 	color: var(--semantic-color-text-primary);
 }
 
