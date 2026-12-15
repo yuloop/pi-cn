@@ -1,10 +1,8 @@
-// The live tail's rows besides the streaming answer: a queued input (a pending message, its note below; the reader's
-// own with Edit and Cancel) and a run that ended without an answer (a notice with its reason, and Pick a model where it
-// ended for want of one), and an answer that failed.
+// The live tail's rows besides the streaming answer: a queued input, a run ended without an answer, a failed answer.
 
 import { Notice } from "@earendil-works/elanor-react";
 import type { PersonId } from "@earendil-works/p4/v1";
-import { inputAuthor, type SentMention } from "@earendil-works/p4/v1/harness";
+import { INPUT_ENTRY, inputAuthor, type SentMention } from "@earendil-works/p4/v1/harness";
 import {
 	type AssistantMessage,
 	CloseIcon,
@@ -13,36 +11,52 @@ import {
 	useAction,
 	useMe,
 	useMessages,
+	useRegistry,
 } from "@earendil-works/p4/v1/web";
 import { type ComponentProps, use } from "react";
 import { saidValue } from "../chips.tsx";
 import { imagesOf, saidOf, textOf } from "../content.ts";
+import { EntryRenderers } from "../contract.web.ts";
 import { conversationDraft, useDraftStore } from "../draft.ts";
 import type { QueuedInput } from "../live-store.ts";
 import { useMessageLabels } from "../message-labels.ts";
 import { messages } from "../messages.ts";
 import { SendersContext, SOMEONE, sameAuthor, senderOf } from "../senders.ts";
 import { type TranscriptShared, useLiveSelection, useLiveSlice, useTranscript } from "../transcript-context.ts";
+import { DrawnBody, type Renderer } from "./entry-row.tsx";
 import { Images } from "./images.tsx";
 import styles from "./rows.module.css";
 import { type MessageAction, UserMessage } from "./user-row.tsx";
 
 /**
  * Queued input `item`, while it is queued, by its sender: faded, no time; the last of a run queued the same way by one
- * sender carries the run's note (steer or follow-up; Ramiz's 0aadb2233 and c6fedb0e8). The reader's own, with Send,
- * has Edit and Cancel (`OwnQueued`).
+ * sender carries the run's note (steer or follow-up). The reader's own, with Send, has Edit and Cancel (`OwnQueued`).
  */
 export function QueuedRow({ item }: { readonly item: number }) {
 	const labels = useMessageLabels();
 	const senders = use(SendersContext);
 	const { withdraw } = useTranscript();
 	const me = useMe();
+	const renderers = useRegistry(EntryRenderers);
 	// Its own input and whether it shares the next one's note, each selected: another input queued or taken back
 	// renders this row only when that changes what it shows.
 	const queued = useLiveSelection("queued", (inputs) => shownInput(inputs, item));
 	const shared = useLiveSelection("queued", (inputs) => sharesNext(inputs, item));
 	if (queued === undefined) return null;
 	const { author, content, mentions } = saidOf(queued.entry, queued.content);
+	const Render = queued.entry === undefined ? undefined : renderers?.get(queued.entry.kind)?.value.component;
+	if (author !== undefined && Render !== undefined && queued.entry?.kind !== INPUT_ENTRY) {
+		// A drawn input (a page's send): its renderer's body, faded with the note; nothing to take back into a draft.
+		return (
+			<UserMessage
+				body={<DrawnBody Render={Render as Renderer} entry={queued.entry!} />}
+				footer={shared ? undefined : labels.queued(queued.mode)}
+				pending
+				sender={senderOf(author, senders)}
+				text=""
+			/>
+		);
+	}
 	const message = {
 		// An entry of another plugin's kind (no harness author): "Someone", as once committed; no entry at all is a
 		// plain input, placed as Durable's own `pi.user`.

@@ -1,11 +1,9 @@
-// The transcript plugin's texts people see (decision 65): the session's own view, the list's edges and button, the
-// rows' words (markers, notices, the activity's summary and the generic card), the composer's texts and its figures
-// (context, cache hit rate, cost: `figures.tsx`), and when a message was written, in the reader's language.
+// The transcript plugin's texts people see, in the reader's language.
 
 import { formatNumber, formatTime } from "@earendil-works/p4/v1";
 import { transcriptPlugin } from "./plugin.ts";
 
-// Module constants: `formatTime` caches its formatter per language and options object (Ramiz's, 0aadb2233).
+// Module constants: `formatTime` caches its formatter per language and options object.
 /** A time of day, 24-hour, as Max's Message spec has it: 14:05. */
 const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
 const WEEKDAY: Intl.DateTimeFormatOptions = { weekday: "long" };

@@ -1,13 +1,8 @@
-// `AgentConversation` served on a session's worker (target §9, "Reaching the worker"): one conversation as the people
-// let in on the session's agent thing see it, admitted from their answer on it (`admitBySessionAccess`). Behind it, one
-// local object per conversation (`Followed`) follows Durable's view once, however many people read it, across the
-// harnesses the worker opens (Chord's `self.follow(over, attach)`: a reload of the harness plugin replaces the harness
-// and the view continues), and maps it once to images as references (`image-references.ts`). Every holder reads (each
-// of the agent thing's ticks gives Read), so every holder shares that one follow. A send is a person's, recorded as the
-// input's author from the call's caller (target §6, "Who sent an input"), steering a run under way or queued until it
-// ends as its sender chose (`whenBusy`); a queued one is taken back only by its sender
-// (`withdraw`, Durable's abort of a queued submission), never by a Stop holder: a Stop withdraws everyone's at once,
-// this one message alone is its sender's. The transcript plugin draws it on the page.
+// `AgentConversation` served on a session's worker (target §9): one conversation, admitted by its agent thing.
+// One local object per conversation follows Durable's view once, however many people read it (every holder reads),
+// across the harnesses the worker opens (a reload of the harness plugin replaces the harness and the view continues),
+// and maps it once to images as references. A send's author is the call's caller. A queued send is taken back only by
+// its sender, never by a Stop holder: a Stop withdraws everyone's at once, this one message alone is its sender's.
 import {
 	type Context,
 	type FacetHost,
@@ -77,8 +72,8 @@ export function serveAgentConversation(host: FacetHost<P4Principal>): void {
 				return { harness: value!, conversation: found };
 			};
 			// Every holder reads: each of the agent thing's ticks gives Read (target §3: an editing tick gives the reading
-			// one), and a caller with none is refused. A tick added to the agent thing must give Read too (as Stop does;
-			// so must ERNDL-1266's archive tick, at Stop's level), or its holders would follow a view they may not read.
+			// one), and a caller with none is refused. A tick added to the agent thing must give Read too (as Stop and
+			// Archive do), or its holders would follow a view they may not read.
 			const followed = self.get(Followed, { conversation });
 			return {
 				view: () => followed.view,
@@ -123,7 +118,7 @@ export function serveAgentConversation(host: FacetHost<P4Principal>): void {
 					return null;
 				},
 				// Only its sender: the queued input's author is the caller (by person, so any of their sign-ins). Read from
-				// the followed view, which the page offered it from: an input placed or withdrawn since is no longer in it
+				// the followed view, which the page offered it from: an input placed or withdrawn since is not in it
 				// (`gone`), and one placed between that read and the abort is Durable's `already_placed`.
 				withdraw: async ({ item }, ctx) => {
 					const caller = authorOf(ctx.principal);

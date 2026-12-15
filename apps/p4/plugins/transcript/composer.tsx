@@ -1,24 +1,8 @@
-// The composer (`Composer` of contract.web.ts) on Elanor's Composer (Max's Composer spec), ported from p3's transcript
-// plugin: words and chips (mentions of every mention type, long pastes, quoted answers) in one field; the placing view
-// quotes into it through its handle (`ComposerHandle`). Enter sends and Shift+Enter adds a line; on a touch screen
-// Enter adds a line and only the send button sends. Send and Enter steer an agent that is working, Alt+Enter queues the
-// message until its run ended; in a session Send's menu offers both (`send-menu.tsx`). While the agent works and the
-// field is empty, Stop replaces Send, and Escape stops (only then: something written, even a space, keeps the run
-// going). The draft is per person and draft key (draft.ts); a reload of the plugin or the page keeps it. A send empties
-// the field at once, so one can go on writing; a refused one comes back, chips and all, before what was written since,
-// with the reason above the field; a queued message taken back to edit
-// (the transcript's Edit) comes back the same way, with no reason, and the focus goes to the field. Above the field,
-// Elanor's notices: a state the placing view gives (`state`: no model to answer, a warning without a ×), an event it
-// gives (`notice`: a refused pick, with a ×), the draft not saved, the draft's last failure, and its files'
-// (`upload-notices.tsx`). The composer's parts (`ComposerParts`): the completions at their triggers
-// (`suggestions.tsx`), buttons beside Send and in the row below (`composer-buttons.tsx`), and how files attach
-// (`attachers.tsx`): given an `Attach`, a file pasted, dropped on the field or the view (`ComposerHandle.attach`) or
-// picked with Attach (the first of the controls) goes in as an upload chip at the caret and uploads at once
-// (`uploads.ts`); a send holding uploads under way leaves the field at once and goes once they landed, one holding a
-// failed upload sends nothing. A mention still typed as text at the open `@` sends as its chip where the list names it
-// (`TriggerNamed`, `suggestions.tsx`). Mentions dropped on the view go in as chips at the caret
-// (`ComposerHandle.insert`). Given `check`, it marks the mentions the agent can't read (`mention-marks.ts`).
-// The completions look where the composer is and in the places its chips add (`chip-scopes.ts`).
+// The composer (`Composer` of contract.web.ts) on Elanor's Composer (Max's Composer spec): words and chips in a field.
+// While the agent works, Escape stops only with the field empty: something written, even a space, keeps the run going.
+// A send empties the field at once, so one can go on writing; a refused one comes back, chips and all, before what was
+// written since. A send holding uploads under way leaves the field at once and goes once they landed; one holding a
+// failed upload sends nothing. The draft is per person and draft key; a reload of the plugin or the page keeps it.
 
 import {
 	Composer,
@@ -259,7 +243,14 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
 		() => (suggesting ? <MessageSuggestions named={named} scopes={scopes} where={where} /> : null),
 		[where, scopes, suggesting],
 	);
-	const marks = useMemo(() => mentionMarks(() => latest.current.props.check), []);
+	const marks = useMemo(
+		() =>
+			mentionMarks(
+				() => latest.current.props.check,
+				() => latest.current.overlap,
+			),
+		[],
+	);
 	useEffect(() => marks.close, [marks]);
 	// A check that arrives or changes (the hold went live, a reload) asks again, a restored draft's chips included; one
 	// that goes (Send withdrawn) clears the marks and drops an ask under way.
@@ -270,7 +261,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
 		() => (
 			<>
 				<StoppingPanel stop={stoppable ? stop : undefined} onFocus={marks.recheck}>
-					<Composer.Header>
+					<Composer.Header className={styles.notices}>
 						{stateText === undefined ? null : (
 							<Notice.Root data-composer-state="" key={stateText} live={stateLive} semantic="warning">
 								<Notice.Icon />
@@ -362,7 +353,7 @@ const DraftRoot = memo(function DraftRoot(props: {
 				// chip of a type this page doesn't have, or a subject its schema refuses, shows as words: say its label.
 				if (entry === undefined || checkValue(entry.type.subject, chip.subject) !== undefined) return chip.label;
 				// Checked against the type's schema just above: the subject the type's `describe` takes.
-				return text(entry.page.describe?.(chip.subject as never) ?? entry.page.title);
+				return text(entry.page.describe?.(chip.subject) ?? entry.page.title);
 			}
 			case "paste":
 				return t("pastedText");
@@ -410,7 +401,7 @@ const DraftRoot = memo(function DraftRoot(props: {
  * The composer's panel, where Escape stops the run under Stop's own rule: only when `stop` is given (the agent works,
  * the holder has Stop) and the field is empty (Elanor's `empty`, the same the button reads: a space is something
  * written). An open popup (the suggestions) takes Escape first: it is handled on bubbling. An input method's Escape is
- * its own (it cancels the composition, Astra, round 2): a composing key event is left to it, as Elanor's editor does.
+ * its own (it cancels the composition): a composing key event is left to it, as Elanor's editor does.
  */
 function StoppingPanel({
 	stop,

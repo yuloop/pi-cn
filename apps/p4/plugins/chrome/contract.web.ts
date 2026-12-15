@@ -1,19 +1,9 @@
-// The chrome's web contract (`@earendil-works/p4/v1/web/chrome`, target §18): the components it offers others, as
-// tokens; their implementations come with the chrome's web facet (`Components`). `TitleBarItem`, `TitleBarTitle`: what
-// a screen puts into the window's one title bar, which the chrome draws (its buttons and its title). `AppSwitcher`: the
-// app switcher (π, the way Home, and "<App> ▾"), the one the chrome puts in its bar, for an app that places the
-// chrome's items itself.
-// `AppTiles`: the same apps as a grid of tiles, for a launcher (the home app) and an app's "can't show" screen
-// (`AppCannotShow`). `TopBarSlot`: where the page's top view puts controls of its own into the phone's View sheet
-// ("This tab"). `ChromeMenu`: the chrome's statuses for an app that places the switcher, the statuses and the account
-// itself (`appView`'s `frame: "own"`). `Account`: the person and their account, for such an app to place.
-// `PersonInitial`: a person as their initial in a circle, `Account`'s and wherever people show small (who is here).
-// `ChromeVariant`: the switcher's and the account's compact form, for a collapsed sidebar.
-// `PluginsPage`: the owner's Plugins page, for an app to host. `ChromeChoice` and `useChrome`: an app with `frame:
-// "app"` says whether the chrome shows.
+// The chrome's web contract (`@earendil-works/p4/v1/web/chrome`, target §18): the components it offers others.
+// They are tokens; their implementations come with the chrome's web facet (`Components`).
 
-import { namedContext, plugin } from "@earendil-works/p4/v1/web";
+import { plugin } from "@earendil-works/p4/v1/web";
 import { type ReactNode, useContext, useLayoutEffect } from "react";
+import { ChromeChoice } from "./chrome-choice.ts";
 
 // The plugin's message catalog, for translations (`translations-de`).
 export { messages } from "./messages.ts";
@@ -43,7 +33,8 @@ export const TitleBarItem = chromeWeb.component<{
 
 /**
  * What the page shows, named in the title bar after the leading items: its `icon`, its `title` (a heading) and a
- * `subtitle` beside it (under it on a phone). The latest mounted shows. Not inside a hosted view, as `TitleBarItem`.
+ * `subtitle` beside it (under it on a phone), any content (a link to another place, `SettingsPath`, a control). The
+ * latest mounted shows. Not inside a hosted view, as `TitleBarItem`.
  */
 export const TitleBarTitle = chromeWeb.component<{
 	readonly title: ReactNode;
@@ -52,8 +43,8 @@ export const TitleBarTitle = chromeWeb.component<{
 }>("title-bar-title");
 
 /**
- * How an app draws the switcher and the account it places: whole (`"default"`), or their compact form in a collapsed
- * sidebar (`"compact"`), the same controls with less in them, so the focus and the tab order stay (Elanor's Sidebar).
+ * How an app draws the account it places: whole (`"default"`), or its compact form in a collapsed sidebar
+ * (`"compact"`), the same control with less in it, so the focus and the tab order stay (Elanor's Sidebar).
  */
 export type ChromeVariant = "default" | "compact";
 
@@ -63,15 +54,14 @@ export type ChromeVariant = "default" | "compact";
  * one ✓; a pick sets the app keeping the path. The chrome puts it in its title bar's leading items; an app that places
  * the chrome's items itself (`frame: "own"`) places it (the coding app: its `TitleBarItem` at `"leading"`, on a phone
  * the drawer's head), where it draws only while the app's own items are drawn: nothing while the app hides the
- * chrome, after its view failed, nor outside the frame. `variant` `"compact"` (a collapsed sidebar's): π over the
- * drawing app's icon, the same link and the same trigger of the menu, each named in a tooltip.
+ * chrome, after its view failed, nor outside the frame.
  */
-export const AppSwitcher = chromeWeb.component<{ readonly variant?: ChromeVariant }>("app-switcher");
+export const AppSwitcher = chromeWeb.component<Record<never, never>>("app-switcher");
 
 /**
  * The apps of the switcher of the page the chrome's frame draws as a grid of tiles (the home app's main area,
- * `AppCannotShow`'s ways on): the same apps in the same order, each a link to where its switcher entry goes, but for the
- * app drawing the page; nothing outside the chrome's frame.
+ * `AppCannotShow`'s ways on): the same apps in the same order, each a link to where its switcher entry goes, but for
+ * the app drawing the page; nothing outside the chrome's frame.
  */
 export const AppTiles = chromeWeb.component<Record<never, never>>("app-tiles");
 
@@ -112,16 +102,6 @@ export const PluginsPage = chromeWeb.component<{
 	/** `"host"`: the host's header names the page; it draws only its status line over the rows. */
 	readonly titled?: "host";
 }>("plugins-page");
-
-/**
- * The frame's setter of what an app with `frame: "app"` said (`useChrome`): shown, hidden, or `undefined` once the app
- * that said it went; none outside the chrome's frame. The chrome's frame provides it; named, so every copy of this
- * contract reads the one the frame provides.
- */
-export const ChromeChoice = namedContext<((visible: boolean | undefined) => void) | undefined>(
-	chromeWeb.id("chrome-choice"),
-	undefined,
-);
 
 /**
  * Says whether the chrome shows around the app drawing the page, while the calling component is mounted (an app

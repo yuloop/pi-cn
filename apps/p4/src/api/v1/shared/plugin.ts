@@ -1,9 +1,8 @@
-// `plugin(name)`, the one way a plugin makes a name (target §2, "Names"): every name a plugin declares is its plugin
-// name, a dot and a short name (`acme.polls.poll`). The plugin's name is its author's to make unique (dots namespace it:
-// `acme.polls`); the short name holds no `.`, so a name's plugin is everything before its last dot. The built-ins are
-// `pi.<plugin>`; the base's own names are `pi.<short>`, declared with the raw definers, which `/v1` doesn't export. One
-// plugin name has two code owners: the things layer, base code, keeps its stored `pi.things.<short>` names through
-// `plugin("pi.things")`, and the things plugin (its pages) declares through it only `pi.things.page`, its catalog.
+// `plugin(name)`, the one way a plugin makes a name (target §2, "Names"): `<plugin name>.<short name>`.
+// The plugin name is its author's to make unique (dots namespace it: `acme.polls`); the short name holds no `.`, so a
+// name's plugin is everything before its last dot. The base's own names (`pi.<short>`) use the raw definers, which
+// `/v1` doesn't export. `pi.things` has two code owners: the things layer (base code) keeps its stored names through
+// `plugin("pi.things")`, and the things plugin declares through it only `pi.things.page`.
 //
 // The things layer's modules call `plugin()` at their top level while `/v1` (which re-exports this module) is still
 // loading, so this module's top level is declarations only: no constant a call reads before the module ran.
@@ -173,8 +172,8 @@ export type Plugin<P extends string> = {
 	/** A personal preference (target §16). */
 	preference<T extends JsonValue>(short: string, declaration: Omit<Preference<T>, "name">): Preference<T>;
 	/**
-	 * A Selection (target §14), its rows keyed by its kinds' ids: a workspace's over workspace kinds only, a thing's over
-	 * thing kinds only, either otherwise.
+	 * A Selection (target §14), its rows keyed by its kinds' ids: a workspace's over workspace kinds only, a thing's
+	 * over thing kinds only, either otherwise.
 	 */
 	selection<const K extends SelectionKinds>(
 		short: string,
@@ -302,8 +301,9 @@ function viewIdOf(name: string, id: string): string {
 /**
  * Whether `part` follows the grammar of every part of a plugin's name and of every short name it makes: kebab case,
  * lowercase letters and digits in words joined by single `-`, starting with a letter (a name starting with a digit
- * makes no JS identifier in code mode). An agent sees a kind's name as a JS identifier, `.` written `__` and `-` written `_`
- * (`pi.environments.this-device` as `pi__environments__this_device`): reversible only when no name holds `_` or `--`.
+ * makes no JS identifier in code mode). An agent sees a kind's name as a JS identifier, `.` written `__` and `-`
+ * written `_` (`pi.environments.this-device` as `pi__environments__this_device`): reversible only when no name holds
+ * `_` or `--`.
  */
 function kebab(part: string): boolean {
 	// A function, not a constant: the things layer calls `plugin()` while this module is still loading.
@@ -311,8 +311,8 @@ function kebab(part: string): boolean {
 }
 
 /**
- * Throws unless `name` is a plugin name (dot-separated kebab-case parts, each starting with a letter: `acme.polls`), not
- * the base's `p4`, and not starting with `mcp` (its agent forms would read `mcp__…`: MCP servers' tools, names.md).
+ * Throws unless `name` is a plugin name (dot-separated kebab-case parts, each starting with a letter: `acme.polls`),
+ * not the base's `p4`, and not starting with `mcp` (its agent forms would read `mcp__…`: MCP servers' tools, names.md).
  */
 function checkName(name: string): void {
 	// Declaration policy: JavaScript callers reach this check.

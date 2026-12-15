@@ -1,15 +1,15 @@
-// pi-ai's built-in providers, by id and name, as the providers plugin declares a kind for each
-// (`pi.providers.<id>`), with the labels of the ways each signs in: a constant list, so the page, a
-// session's worker and the server declare the kinds and list their sign-in flows without loading pi-ai's providers and
-// their model data (a provider is loaded at its first sign-in, request or account read). A test pins it to pi-ai's
-// `builtinProviders()` both ways.
+// pi-ai's built-in providers by id and name, with the labels of the ways each signs in, a kind declared for each.
+// A constant list, so the page, a session's worker and the server declare the kinds and list their sign-in flows
+// without loading pi-ai's providers and their model data. A test pins it to pi-ai's `builtinProviders()` both ways.
 
 import type { ProviderTypeId } from "./contract.ts";
 
 /**
  * Each built-in provider's id (pi-ai's: `providerType`), its name as people read it, and the labels of its sign-in
  * methods: `oauth` when it signs in by OAuth, `apiKey` when its API key has a login (pi-ai's own texts); `deviceCode`
- * when its OAuth shows a device code only, never the provider's page first (the sign-in form opens no tab for it).
+ * when its OAuth shows a device code only, never the provider's page first (the sign-in form opens no tab for it);
+ * `promptCache` when some of its models have prompt cache tiers (pi-ai's `promptCache`): its Settings part shows the
+ * prompt cache rows.
  */
 export type BuiltInProvider = {
 	readonly providerType: string;
@@ -17,13 +17,20 @@ export type BuiltInProvider = {
 	readonly oauth?: string;
 	readonly apiKey?: string;
 	readonly deviceCode?: true;
+	readonly promptCache?: true;
 };
 
 /** pi-ai's built-in providers (see `BuiltInProvider`), in pi-ai's order. */
 export const BUILT_IN_PROVIDERS = [
 	{ providerType: "amazon-bedrock", name: "Amazon Bedrock", apiKey: "AWS credentials or bearer token" },
 	{ providerType: "ant-ling", name: "Ant Ling", apiKey: "Ant Ling API key" },
-	{ providerType: "anthropic", name: "Anthropic", oauth: "Anthropic (Claude Pro/Max)", apiKey: "Anthropic API key" },
+	{
+		providerType: "anthropic",
+		name: "Anthropic",
+		oauth: "Anthropic (Claude Pro/Max)",
+		apiKey: "Anthropic API key",
+		promptCache: true,
+	},
 	{ providerType: "azure", name: "Azure", apiKey: "Azure OpenAI API key" },
 	{ providerType: "baseten", name: "Baseten", apiKey: "Baseten API key" },
 	{ providerType: "cerebras", name: "Cerebras", apiKey: "Cerebras API key" },
@@ -37,6 +44,7 @@ export const BUILT_IN_PROVIDERS = [
 		oauth: "GitHub Copilot",
 		apiKey: "GitHub Copilot token",
 		deviceCode: true,
+		promptCache: true,
 	},
 	{ providerType: "google", name: "Google", apiKey: "Gemini API key" },
 	{ providerType: "google-vertex", name: "Google Vertex AI", apiKey: "Google Cloud credentials" },
@@ -73,7 +81,7 @@ export const BUILT_IN_PROVIDERS = [
 		name: "Qwen Token Plan Individual CN",
 		apiKey: "Qwen Token Plan Individual CN API key",
 	},
-	{ providerType: "radius", name: "Radius", oauth: "Radius", apiKey: "Radius API key" },
+	{ providerType: "radius", name: "Radius", oauth: "Radius", apiKey: "Radius API key", promptCache: true },
 	{ providerType: "together", name: "Together", apiKey: "Together API key" },
 	{ providerType: "typesafe", name: "TypeSafe", apiKey: "TypeSafe API key" },
 	{ providerType: "vercel-ai-gateway", name: "Vercel AI Gateway", apiKey: "Vercel AI Gateway API key" },

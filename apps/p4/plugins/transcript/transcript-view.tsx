@@ -1,14 +1,7 @@
-// The `Transcript` component (target §18): a session's conversation as rows, newest at the bottom, in the virtual list.
-// It holds the conversation's feed (`useConversationHold`: the composer shares the same reference), takes the page's model
-// of it (the transcript Durable gives, the live slices), and builds the committed rows only when the items change (a
-// commit, a page, the reader's detail level), the live tail only when its rows come or go; while the agent works, the
-// last committed row, a run's line, goes on as the run's (`goingIndex`, `goingRow`). It reports the newest answer shown
-// (`onShown`) and writes no read mark; it tells the cards with `arrived` of their calls that end while it is shown
-// (`arrivals.ts`). Its answers read their mentions against the conversation's inputs' and the session's people
-// (`KnownMentionsContext`), and their paths through the path reader it renders once (`ConversationPathReader`,
-// `PathMentionsContext`). Without Read it says so; while the feed loads, a skeleton; a failed hold or watch says so (a
-// watch with Retry). Mounted, it warms the page's code colors (`useWarmCodeColors`), so the code of a step opened
-// later colors on its first paint.
+// The `Transcript` component (target §18): a session's conversation as rows in the virtual list, newest at the bottom.
+// Committed rows are built only when the items change (a commit, a page, the detail level), the live tail only when its
+// rows come or go. It writes no read mark. Mounted, it warms the page's code colors, so a step opened later colors on
+// its first paint.
 
 import {
 	Button,
@@ -26,6 +19,7 @@ import {
 	type AssistantMessage,
 	ErrorLine,
 	type Held,
+	useAction,
 	useMe,
 	useMessages,
 	useRegistry,
@@ -125,6 +119,7 @@ type HeldProps = TranscriptProps & {
 function HeldConversation(props: HeldProps) {
 	const { t } = useMessages(messages);
 	const { model } = props;
+	const { overlap } = useAction(props.feed);
 	const state = useSyncExternalStore(model.subscribe, () => model.state());
 	// Send's `withdraw`: the reference's own method, one function while Send stays.
 	const taker = props.feed.can.send?.withdraw;
@@ -139,10 +134,10 @@ function HeldConversation(props: HeldProps) {
 				</Text>
 			);
 		case "failed":
-			return <Failed error={t("conversationFailed")} onRetry={model.retry} />;
+			return <Failed error={t("conversationFailed")} onRetry={() => model.retry(overlap)} />;
 		case "ready":
 			// One per conversation: a host that shows another one in the same place starts its rows, list and shown
-			// answers over (a newer answer shown elsewhere never hides this one's; Astra, recheck of dd8ebf53b).
+			// answers over (a newer answer shown elsewhere never hides this one's).
 			return <Conversation key={`${props.session}/${props.conversation}`} {...props} withdraw={withdraw} />;
 	}
 }
@@ -164,7 +159,7 @@ function Failed({ error, onRetry }: { readonly error: string; readonly onRetry?:
 
 /**
  * A conversation in its simplest shape while it loads: a question of one line, then an answer of this many lines, three
- * times; it ends with an answer, as the transcript opens at its end (Ramiz's 4d05188c9).
+ * times; it ends with an answer, as the transcript opens at its end.
  */
 const LOADING_ANSWERS = [3, 4, 3] as const;
 
@@ -263,6 +258,7 @@ function Conversation(props: HeldProps & { readonly withdraw: TranscriptShared["
 	const shared = useMemo<TranscriptShared>(
 		() => ({
 			model,
+			feed: props.feed,
 			session,
 			conversation,
 			shown,
@@ -274,7 +270,20 @@ function Conversation(props: HeldProps & { readonly withdraw: TranscriptShared["
 			pictures,
 			pictureUrls,
 		}),
-		[model, session, conversation, shown, reveals, waiting, quote, pickModel, withdraw, pictures, pictureUrls],
+		[
+			model,
+			props.feed,
+			session,
+			conversation,
+			shown,
+			reveals,
+			waiting,
+			quote,
+			pickModel,
+			withdraw,
+			pictures,
+			pictureUrls,
+		],
 	);
 	const senders = useSenders(session);
 	const mentions = useKnownMentions(session, conversation, items);
@@ -307,7 +316,8 @@ function Conversation(props: HeldProps & { readonly withdraw: TranscriptShared["
 		[estimator, estimableOf],
 	);
 	const renderRow = useCallback((row: AnyRow) => <RowView row={row} />, []);
-	const onEarlier = useCallback(() => model.loadEarlier(), [model]);
+	const { overlap } = useAction(props.feed);
+	const onEarlier = useCallback(() => model.loadEarlier(overlap), [model, overlap]);
 	return (
 		<TranscriptContext value={shared}>
 			<SendersContext value={senders}>

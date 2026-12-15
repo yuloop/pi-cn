@@ -1,15 +1,10 @@
-// What a page component gets of a held object (target §5, §18): `Held`, the snapshot a ready hold answers, with the
-// values of the state members its holder reads (`data`), what each granted tick lets it do (`can.<tick>`) and what no
-// tick gives (`plain`). An `Access` is a snapshot per grant: the reference's member handles (state members and event
-// members, the same objects the reference has for its life) and its methods (each reaching the reference's binding
-// at its call, so a method captured before its tick was withdrawn is refused by the server), never the reference
-// itself (no `granted`, `state`, `release`, `retry`). A grant change makes new `Access` objects and a new `Held`, so a
-// `memo` child given `held.can.read` renders again when Write goes. Snapshots are cached per reference and grant
-// (`accessOf`), `Held`s per reference, read set, grant and read values (`heldOf`), each in a `WeakMap` keyed by the
-// reference. Every snapshot (`Held`, `can.<tick>`, `plain`) carries its reference's one opaque `Resource` under the
-// symbol `RESOURCE`, an own enumerable property, so a spread copy and the read tracker's wrapper name the same object:
-// what `useAction` owns its calls by, and keeps held while one is out. Base page code (`/v1/web`): `useHeld` builds
-// them.
+// What a page component gets of a held object (target §5, §18): the `Held` snapshot and its `Access` per granted tick.
+// A method reaches the reference's binding at its call, so one captured before its tick was withdrawn is refused by the
+// server. A grant change makes new snapshots, so a `memo` child given `held.can.read` renders again when Write goes.
+// Snapshots are cached in `WeakMap`s keyed by the reference.
+//
+// Every snapshot carries its reference's `Resource` as an own enumerable property, so a spread copy and the read
+// tracker's wrapper name the same object: `useAction` owns its calls by it and keeps it held while one is out.
 
 import {
 	type Contract,
@@ -68,7 +63,7 @@ type Present<R> = {
 	readonly [M in RequiredKeys<MembersOf<R>> as MembersOf<R>[M] extends SnapshotMember ? M : never]: MembersOf<R>[M];
 };
 
-/** The members of `C` no tick gives (D1044: callable by anyone admitted), as `plain` has them. */
+/** The members of `C` no tick gives (callable by anyone admitted), as `plain` has them. */
 export type PlainAccess<C extends Contract> = Present<Reference<C>> & Owned;
 
 /** Tick `T` of `C`: the members it gives (through the ticks it gives) and the plain ones, as `can.<tick>` has them. */
@@ -102,8 +97,33 @@ export type Read<C extends Contract> = readonly StateName<C>[];
 /** A read set naming nothing: the base's holders that read no member. */
 export const NO_READ = [] as const;
 
-/** The values of the members `R` names. */
-export type ReadData<C extends Contract, R extends Read<C>> = { readonly [M in R[number]]: ValueOf<C, M> };
+/**
+ * The values of the members `R` names, promising only what is surely read: for a read set of literal names, each one;
+ * for a conditional read (a union of read sets), what each alternative reads (`R` distributed); for a widened one
+ * (`string[]`), or for a slot that may be one of several names, those members as optional (as Chord's `Known` rule
+ * reads a tick's `gives`).
+ */
+export type ReadData<C extends Contract, R extends Read<C>> = R extends unknown ? ReadDataOf<C, R> : never;
+
+/** One read set's data (see `ReadData`): its sure members required, the rest optional. */
+type ReadDataOf<C extends Contract, R extends Read<C>> = number extends R["length"]
+	? { readonly [M in R[number]]?: ValueOf<C, M> }
+	: { readonly [M in Sure<R>]: ValueOf<C, M> } & { readonly [M in Exclude<R[number], Sure<R>>]?: ValueOf<C, M> };
+
+/** The names a read set's slots hold for sure: each slot that is one name, not one of several. */
+type Sure<R extends readonly string[]> = { [K in keyof R]: IsUnion<R[K]> extends true ? never : R[K] }[number];
+
+/** Whether `T` is a union of two or more types (Chord's own check of the same name, which it doesn't export). */
+type IsUnion<T> = true extends Alternatives<T> ? true : false;
+
+/** For each alternative of `T`, whether `T` holds more than it: `true` for some alternative of every union. */
+type Alternatives<T, All = T> = [T] extends [never]
+	? false
+	: T extends unknown
+		? [All] extends [T]
+			? false
+			: true
+		: never;
 
 /** A ready hold's snapshot (see the file's head): one object per reference, read set, grant and read values. */
 export type Held<C extends Contract, R extends Read<C> = readonly []> = {

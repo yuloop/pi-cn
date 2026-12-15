@@ -21,30 +21,36 @@ import {
 	memoryLinkPair,
 	translationsFacet,
 } from "@earendil-works/chord";
+import { HostProvider } from "@earendil-works/chord/react";
 import { MarkdownEnginesProvider } from "@earendil-works/elanor-markdown/react";
 import {
 	type AnyKind,
+	type ArchivedRow,
 	type Context,
 	defineFacet,
 	type Host,
 	type JsonValue,
+	type LinkRow,
 	type P4Principal,
 	type PersonId,
+	type PiPersonRow,
 	type PluginFacet,
 	type Preference,
 	Server,
 	Session,
 	type SessionId,
+	type ShareRow,
 	type ThingOrWorkspaceId,
 	type ViewId,
 	type WorkspaceId,
 	type WorkspaceKind,
 } from "@earendil-works/p4/v1";
-import { type ComponentEntry, Components, HostProvider, PageHolds, useRegistry } from "@earendil-works/p4/v1/web";
+import { Components, useRegistry } from "@earendil-works/p4/v1/web";
+import { type ComponentEntry, PageHolds } from "@earendil-works/p4/v1/web/kit";
 import { type BoundFunctions, getQueriesForElement, type queries } from "@testing-library/dom";
 import { type UserEvent, userEvent } from "@testing-library/user-event";
 import type { JSDOM } from "jsdom";
-import { createElement, Fragment, type ReactNode } from "react";
+import { createElement, Fragment, type ReactNode, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { callerKey, SERVER, workerPrincipal } from "../../../../app.ts";
 import { thingsPageFacet } from "../../../../things/page-registries.ts";
@@ -66,14 +72,17 @@ import { recordedLink, type StandInFrames } from "./frames.ts";
 import { StandInMedia } from "./media.ts";
 import {
 	type StandInFacts,
+	type StandInGroup,
 	StandInModel,
+	type StandInPerson,
 	type StandInPlace,
 	type StandInPreference,
 	type StandInSelection,
 	type StandInThing,
 	type Standing,
 } from "./model.ts";
-import { type StandInPerson, serveStandIns } from "./objects.ts";
+import { serveStandIns } from "./objects.ts";
+import { servePeople } from "./people-objects.ts";
 import { standInsPlugin } from "./plugin.ts";
 import { type Move, RecordedWindow } from "./recorded-window.ts";
 import { listen, type Renders } from "./renders.ts";
@@ -82,7 +91,10 @@ import { type ElementSize, openWindow } from "./window.ts";
 
 /** What a page stand-in starts with (each left out as its doc says). */
 export type PageStandInsOptions = {
-	/** Who the page is signed in as: by default Anna, no owner. */
+	/**
+	 * Who the page is signed in as: by default Anna, no owner. Where `people` has their row, the row is who they are (and
+	 * must name them as this does).
+	 */
 	readonly as?: { readonly person: PersonId; readonly name: string; readonly owner?: boolean };
 	/** Pi and the places below it, with the person's ticks, facts, marks and things (by default Pi alone). */
 	readonly tree?: StandInPlace;
@@ -92,6 +104,13 @@ export type PageStandInsOptions = {
 	readonly preferences?: readonly StandInPreference[];
 	/** The install's default app (by default none). */
 	readonly defaultApp?: ViewId | null;
+	/**
+	 * The Pi's people as the owners' All people lists them (`Person` shows each, and only these: the page's own person
+	 * among them to hold theirs; by default none).
+	 */
+	readonly people?: readonly PiPersonRow[];
+	/** The Pi's groups, each with its members (All groups, `Group`, a person's groups, the pickers; by default none). */
+	readonly groups?: readonly StandInGroup[];
 	/**
 	 * The test's own stand-ins served beside the things layer's: a kind's objects (`standIn`), the rows of their lists
 	 * (`standInRows`), any other contract's object (a `StandIn` of the test's own: `{ serve: (host, calls) => … }`); one
@@ -152,6 +171,19 @@ export type StandInBehavior = {
 	addChild(parent: WorkspaceId, place: StandInPlace): void;
 	removeChild(workspace: WorkspaceId): void;
 	setThings(workspace: WorkspaceId, things: readonly StandInThing[]): void;
+	/** The parties with a role at a place, or on a thing, as its Share lists them. */
+	setPeople(row: ThingOrWorkspaceId, people: readonly ShareRow[]): void;
+	/** A place's open invite links. */
+	setInvites(workspace: WorkspaceId, invites: readonly LinkRow[]): void;
+	/**
+	 * The Pi's people (All people, `Person`, the people picker; the signed-in person's own row: who `Me` says they are,
+	 * a rename or an owner made or unmade).
+	 */
+	setPiPeople(people: readonly PiPersonRow[]): void;
+	/** The Pi's groups (All groups, `Group`, a person's groups, the pickers' groups). */
+	setGroups(groups: readonly StandInGroup[]): void;
+	/** The archived places below a place, as its archive lists them. */
+	setArchived(workspace: WorkspaceId, archived: readonly ArchivedRow[]): void;
 	/** A Selection's rows under a workspace, in its order (a row left out: aged out). */
 	setRows(selection: { readonly name: string }, workspace: WorkspaceId, rows: readonly ThingOrWorkspaceId[]): void;
 	setPreference(preference: Preference, value: JsonValue): void;
@@ -246,12 +278,15 @@ export async function pageStandIns(options: PageStandInsOptions, context: Contex
 		closers.push(() => MEDIA.end());
 		const { dom, recorded } = pageWindow(options.address ?? "/", options.sizes ?? [], closers);
 		for (const [key, value] of Object.entries(options.storage ?? {})) dom.window.localStorage.setItem(key, value);
-		const model = new StandInModel(
-			options.tree ?? { workspace: ids.workspace("pi"), kind: Pi.name, name: "Root" },
-			options.selections ?? [],
-			options.preferences ?? [],
-			options.defaultApp ?? null,
-		);
+		const model = new StandInModel({
+			as: personOf(options),
+			tree: options.tree ?? { workspace: ids.workspace("pi"), kind: Pi.name, name: "Root" },
+			selections: options.selections ?? [],
+			preferences: options.preferences ?? [],
+			defaultApp: options.defaultApp ?? null,
+			people: options.people ?? [],
+			groups: options.groups ?? [],
+		});
 		const calls = new StandInCalls(options.answers ?? NO_ANSWERS);
 		const { server, host, frames } = await hosts(
 			options,
@@ -386,6 +421,7 @@ async function hosts(
 			kinds: options.kinds ?? [],
 			workspaceKinds: options.workspaceKinds ?? [],
 		});
+		servePeople(serving, model, calls);
 		for (const standIn of standIns) if (standIn.session === undefined) standIn.serve(serving, calls);
 	});
 	// A session's worker reached as the server's route reaches it (`server.ts`, `host.route(Session, …)`): the worker's
@@ -491,17 +527,23 @@ const CONNECTED = { now: () => "connected" as const, follow: () => {} };
 const NO_ANSWERS: StandInAnswers = () => undefined;
 
 /**
- * `node` as the page's content: under `host`, its `engines` (Markdown's, the code colors') and the page's holds (the
- * chrome's frame's).
+ * `node` as the page's content: under React's StrictMode, `host`, its `engines` (Markdown's, the code colors') and the
+ * page's holds (the chrome's frame's). StrictMode renders every component twice and replays each mount (its effects run,
+ * clean up and run again), so a write during render, a side effect run twice and an effect that doesn't clean up show
+ * in the case; the renders counted stay one per commit (`renders.ts`).
  */
 function page(host: Host<P4Principal>, engines: PageEngines, node: ReactNode): ReactNode {
 	return createElement(
-		HostProvider<P4Principal>,
-		{ host },
+		StrictMode,
+		null,
 		createElement(
-			MarkdownEnginesProvider,
-			{ engines: engines.markdown },
-			createElement(CodeTokenizerContext, { value: engines.code }, createElement(Holds), node),
+			HostProvider<P4Principal>,
+			{ host },
+			createElement(
+				MarkdownEnginesProvider,
+				{ engines: engines.markdown },
+				createElement(CodeTokenizerContext, { value: engines.code }, createElement(Holds), node),
+			),
 		),
 	);
 }
@@ -531,6 +573,11 @@ function behaviorOf(
 		addChild: (parent, place) => model.addChild(parent, place),
 		removeChild: (workspace) => model.removeChild(workspace),
 		setThings: (workspace, things) => model.setThings(workspace, things),
+		setPeople: (row, people) => model.setPeople(row, people),
+		setInvites: (workspace, invites) => model.setInvites(workspace, invites),
+		setPiPeople: (people) => model.setPiPeople(people),
+		setGroups: (groups) => model.setGroups(groups),
+		setArchived: (workspace, archived) => model.setArchived(workspace, archived),
 		setRows: (selection, workspace, rows) => model.setRows(selection.name, workspace, rows),
 		setPreference: (preference, value) => model.setPreference(preference, value),
 		setViewport: (viewport, colorScheme) =>

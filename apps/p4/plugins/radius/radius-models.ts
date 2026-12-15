@@ -1,14 +1,12 @@
-// Radius's models in Pi on the server (`RadiusModels`, a model provider): its kind's object, whose `models` list
-// Radius's models while the Pi is signed in (none otherwise; `info.catalog` says when they can't be read) and whose
-// `authorize` gives the Pi's sign-in's fresh bearer (the sign-in's own: one refresh and identity check for every
-// consumer), `signInAgain` refused (the Pi signs in under Global → Radius); its deletion tells the switch that keeps it
-// (`provider-sync.ts`); and its models' definitions for sessions' workers (`RADIUS_MODEL_DEFINITIONS`, the facet's
-// `ModelDefinitions` entry). The models are pi-ai's Radius provider's (`RadiusModelsOffered`), read once per object at
-// the first sign-in it sees (again at the next change of the sign-in while a read failed) (never while signed out: a gateway this Pi can't use loads nothing); Radius's live catalog
-// is planned ([ERNDL-1730 Live model catalogs]).
+// Radius's models in Pi on the server (`RadiusModels`, a model provider).
+// `authorize` gives the Pi's sign-in's own fresh bearer: one refresh and identity check for every consumer;
+// `signInAgain` is refused (the Pi signs in under Global → Radius). The models are read once per object at the first
+// sign-in it sees (again at the next change of the sign-in while a read failed), never while signed out: a gateway this
+// Pi can't use loads nothing.
 
 import {
 	type Context,
+	constant,
 	type FacetHost,
 	invalid,
 	type JsonValue,
@@ -18,7 +16,15 @@ import {
 	reportError,
 	unknown,
 } from "@earendil-works/p4/v1";
-import { ModelCatalog, ModelId, type ModelInfo, type ModelProviderInfo } from "@earendil-works/p4/v1/providers";
+import {
+	DEFAULT_PROMPT_CACHE,
+	ModelCatalog,
+	ModelId,
+	type ModelInfo,
+	type ModelProviderInfo,
+	type ModelsRefreshedAt,
+	PromptCache,
+} from "@earendil-works/p4/v1/providers";
 import { thingServer } from "@earendil-works/p4/v1/server";
 import {
 	type ModelDefinitionSource,
@@ -26,6 +32,7 @@ import {
 	modelDefinition,
 	modelInfo,
 	modelRows,
+	setPromptCache,
 } from "@earendil-works/p4/v1/server/providers";
 import { RadiusAccountSignIn } from "./account-sign-in.ts";
 import { type AccountState, RadiusModels } from "./contract.ts";
@@ -43,8 +50,7 @@ import { radiusProviderLoader } from "./radius-provider.ts";
  * offered). Server code of this plugin only.
  */
 export const RadiusModelsOffered = radiusPlugin.local("models-offered", {
-	// 2: the models an ordered member and a definition by id (they were two parallel arrays in one value), and a read
-	// that failed told as data (`catalog`).
+	// The models an ordered member and a definition by id, and a read that failed told as data (`catalog`).
 	version: 2,
 	params: {},
 	members: { rows: ModelRows, catalog: ModelCatalog, definition: method(obj({ model: ModelId }), unknown()) },
@@ -67,6 +73,15 @@ const NO_MODELS: ModelInfo[] = [];
 
 /** The models listed (the rows say which). */
 const LISTED: ModelCatalog = { kind: "listed" };
+/** Radius's models have no live catalog here: nothing refreshed, nothing to refresh. */
+const NO_REFRESH = constant<ModelsRefreshedAt>({ kind: "none" });
+
+/** The provider's prompt cache settings: pi's defaults until its Manage changes them. */
+const PromptCacheValue = radiusPlugin.thingValue(RadiusModels, "prompt-cache", {
+	version: 1,
+	schema: PromptCache,
+	empty: DEFAULT_PROMPT_CACHE,
+});
 
 /** The provider's name as people know it. */
 const PROVIDER_NAME = "Radius";
@@ -125,9 +140,11 @@ export function serveRadiusModels(host: FacetHost<P4Principal>): void {
 		};
 	});
 	thingServer(host, RadiusModels, {
-		implement: ({ self }) => {
+		values: [PromptCacheValue],
+		implement: ({ thing, self }) => {
 			const login = self.get(RadiusAccountSignIn, {});
 			const offered = self.get(RadiusModelsOffered, {});
+			const promptCache = PromptCacheValue.at(self, thing);
 			return {
 				info: self.derive(
 					[login.account, offered.catalog],
@@ -151,6 +168,15 @@ export function serveRadiusModels(host: FacetHost<P4Principal>): void {
 						message: messages.message("modelsSignIn"),
 					});
 				},
+				// Radius's models have no live catalog in Pi yet: nothing to refresh.
+				modelsRefreshedAt: NO_REFRESH,
+				refreshModels: async () => {
+					throw invalid("args", "radius: Radius's models aren't refreshed in Pi", {
+						message: messages.message("modelsNoRefresh"),
+					});
+				},
+				promptCache: promptCache.value,
+				setPromptCache: (change, ctx) => setPromptCache(promptCache, change, ctx),
 			};
 		},
 		/** The switch hears of a deletion (by hand: it turns off). */

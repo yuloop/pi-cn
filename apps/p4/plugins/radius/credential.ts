@@ -1,12 +1,12 @@
-// The Pi's own Radius credential (`RadiusCredential`): the opaque Secrets token of the credential the Pi signed in to
-// Radius with, kept under the Radius thing in this plugin's store, and one request's auth from it, refreshed through
-// pi-ai under the row's lease as a model provider's is (`authorizeStored`, `/v1/server/providers`). The sign-in
-// (`account-sign-in.ts`) serializes its choices and gives each a fresh `signIn` id: only that choice's authorization is
-// answered. As it opens, every secret of the Radius thing but the selected one goes (a replacement or a sign-in a stop
-// interrupted put one); with none selected, the sign-in removes them all. Server code of this plugin only, after the
-// owner's check; `current` never carries a token.
+// The Pi's own Radius credential (`RadiusCredential`): the Secrets token the Pi signed in to Radius with, and one
+// request's auth from it, refreshed through pi-ai under the row's lease as a model provider's is.
+// The sign-in serializes its choices and gives each a fresh `signIn` id: only that choice's authorization is answered.
+// As it opens, every secret of the Radius thing but the selected one goes (a replacement or an interrupted sign-in put
+// one); with none selected, the sign-in removes them all. Server code of this plugin only, after the owner's check;
+// `current` never carries a token.
 
 import {
+	type Api,
 	BACKGROUND_CONTEXT,
 	bool,
 	type Context,
@@ -14,6 +14,7 @@ import {
 	eq,
 	type FacetHost,
 	invalid,
+	type Model,
 	method,
 	NO_TIME,
 	nul,
@@ -70,6 +71,9 @@ const Credentials = radiusPlugin.table("credential", {
 /** The one row's slot. */
 const PI_SLOT = "pi";
 
+/** No models; never changed. */
+const NO_MODELS: readonly Model<Api>[] = [];
+
 /** Serves `RadiusCredential` on `host`. */
 export function serveCredential(host: FacetHost<P4Principal>): void {
 	host.serve(
@@ -121,6 +125,8 @@ export function serveCredential(host: FacetHost<P4Principal>): void {
 							async (ctx) => (await ctx.get(RadiusCredential, {})).settle({ token, change }, ctx),
 							BACKGROUND_CONTEXT,
 						),
+					// Its row keeps no cut (`step` writes none): nothing to cut from.
+					models: async () => NO_MODELS,
 				};
 			};
 			let line: Promise<unknown> = Promise.resolve();

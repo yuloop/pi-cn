@@ -1,6 +1,5 @@
-// The page kind's view: the version shown (the newest, or one the address names) in its sandboxed frame filling the
-// area, under a bar that steps to the version before and after it, back to the newest, and says how many errors the
-// newest version reported. The frame follows new versions while the newest is shown.
+// The page kind's view: a version in its sandboxed frame, under a bar that steps through the versions.
+// The frame follows new versions while the newest is shown.
 
 import { Button, IconButton, Text } from "@earendil-works/elanor-react";
 import {
@@ -20,7 +19,12 @@ import styles from "./pages.module.css";
 export const PAGE_READ = ["newest", "errors"] as const;
 
 /** The page view (`PageView`). */
-export function PageScreen({ held, route }: ThingViewProps<typeof HtmlPagesKind, typeof PAGE_READ, ShownVersion>) {
+export function PageScreen({
+	workspace,
+	thing,
+	held,
+	route,
+}: ThingViewProps<typeof HtmlPagesKind, typeof PAGE_READ, ShownVersion>) {
 	const { t } = useMessages(messages);
 	const { newest, errors: reported } = held.data;
 	const read = held.can.read;
@@ -65,7 +69,9 @@ export function PageScreen({ held, route }: ThingViewProps<typeof HtmlPagesKind,
 					</Text>
 				)}
 			</div>
-			{read === undefined ? null : <PageFrame className={styles.fill} read={read} version={shown} />}
+			{read === undefined ? null : (
+				<PageFrame className={styles.fill} page={thing} read={read} version={shown} workspace={workspace} />
+			)}
 		</div>
 	);
 }

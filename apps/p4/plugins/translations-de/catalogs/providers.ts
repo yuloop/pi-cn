@@ -1,7 +1,10 @@
 // German catalog for pi.providers.
 
-import type { MessagesOf, Translation } from "@earendil-works/p4/v1";
+import { formatTime, type MessagesOf, type Translation } from "@earendil-works/p4/v1";
 import type { messages } from "@earendil-works/p4/v1/providers";
+
+/** How `refreshedAt` shows the time. */
+const REFRESHED: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
 
 export const catalog = {
 	namespace: "pi.providers",
@@ -28,6 +31,19 @@ export const catalog = {
 		models: "Modelle",
 		noModels: "Keine Modelle für dieses Konto.",
 		modelsUnlisted: "Die Modelle lassen sich gerade nicht auflisten.",
+		modelsRefreshedLabel: "Modelle zuletzt aktualisiert",
+		refreshedAt: (at: number) => formatTime(at, REFRESHED),
+		notRefreshedYet: "Noch nicht",
+		refreshModels: "Aktualisieren",
+		refreshFailed: "Die Modelle konnten nicht aktualisiert werden. Versuche es später noch einmal.",
+		noCatalog: "Die Modelle dieses Anbieters werden hier nicht aktualisiert.",
+		promptCache: "Prompt-Cache",
+		cacheRetention: "Cache-Dauer",
+		retentionShort: "5 Minuten",
+		retentionLong: "1 Stunde",
+		keepWarm: "Cache warm halten",
+		keepWarmHint:
+			"Frischt den Cache einer Unterhaltung auf, bevor er abläuft, solange das weniger kostet, als ihn neu zu schreiben.",
 		model: "Modell",
 		modelSkeleton: "Modellname",
 		chooseModel: "Modell auswählen",

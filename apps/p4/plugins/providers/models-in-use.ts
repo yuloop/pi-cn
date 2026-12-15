@@ -1,22 +1,16 @@
-// The session's models in use on its worker (target §7, §14): a held model provider's provider holds only the models
-// the session's settings name (the session's model and each conversation's own, `SessionSettings`), fetched one by one
-// (`SessionModels.definition`) and kept for the worker's life (a conversation may still run on an earlier model until
-// its new one is configured; bounded by the distinct models chosen while the worker lives). It holds `SessionModels` as
-// the session's worker in the part's effect context (a plain reference: the part's `ready` is called only when a submit
-// or resume waits, while a changed model's definition must be fetched before any wait, so the next request uses it),
-// with `hold` (released when that context ends).
+// The session's models in use on its worker (target §7, §14): only the models its settings name, fetched one by one.
+// Their definitions are kept for the worker's life (a conversation may still run on an earlier model until its new one
+// is configured), bounded by the distinct models chosen while the worker lives. `SessionModels` is held in the part's
+// effect context: the part's `ready` is called only when a submit or resume waits, while a changed model's definition
+// must be fetched before any wait, so the next request uses it.
 //
-// One reconciliation, from what is known now, never from what an earlier event said: for each listed provider with a
-// named model it follows that provider's `ModelProviderModels` rows (for as long as the provider is listed and named,
-// whether its fetches succeed or not), and each named model the rows offer is defined for the rows it was fetched
-// against: a changed list fetches it again, its current definition kept meanwhile so a running conversation never loses
-// it; a model the rows no longer offer, or a provider no longer listed, is dropped at once, so a request for it is
-// refused, never sent; one that comes back is fetched again. A fetch is fenced by the hold, the provider's state and
-// the rows it started for: a late answer for anything since changed counts for nothing and the reconciliation decides
-// again. Only the server's refusal (not offered) marks a model refused for its rows; any other failure is tried again
-// at the next reconciliation, the model loading meanwhile. Each change of a provider's definitions asks the part to be
-// given again (its providers then compose a new `Models`, and the harness configures a conversation only once those
-// offer its model: definition before configure).
+// One reconciliation, from what is known now, never from what an earlier event said. A model is defined for the rows it
+// was fetched against: a changed list fetches it again, its current definition kept meanwhile so a running conversation
+// never loses it; a model the rows no longer offer, or a provider no longer listed, is dropped at once, so a request
+// for it is refused, never sent. A fetch is fenced by the hold, the provider's state and its rows: a late answer for
+// anything since changed counts for nothing. Only the server's refusal (not offered) marks a model refused for its
+// rows; any other failure is tried again at the next reconciliation. The harness configures a conversation only once
+// the part's providers offer its model: definition before configure.
 
 import {
 	type Api,
@@ -32,14 +26,14 @@ import {
 } from "@earendil-works/p4/v1";
 import { hold } from "@earendil-works/p4/v1/worker";
 import type { InterfaceHeld, SessionObjects, SessionSettings } from "@earendil-works/p4/v1/worker/harness";
-import { type ModelId, type ModelInfo, type ModelProviderV2, type ProviderId, SessionModels } from "./contract.ts";
+import { type ModelId, type ModelInfo, type ModelProviderV4, type ProviderId, SessionModels } from "./contract.ts";
 import type { ModelProviderRequests } from "./contract.worker.ts";
-import { heldProvider } from "./held-provider.ts";
+import { heldProvider, type ProviderSource } from "./held-provider.ts";
 import { ModelProviderModels, NOT_OFFERED } from "./own.ts";
 import { providersPlugin } from "./plugin.ts";
 
 /** A model provider held as the interface. */
-type Held = InterfaceHeld<typeof ModelProviderV2>;
+type Held = InterfaceHeld<typeof ModelProviderV4>;
 
 /** No models (a provider none of whose models is held). */
 const NONE: readonly Model<Api>[] = Object.freeze([]);
@@ -76,6 +70,7 @@ type ProviderState = {
 export class ModelsInUse {
 	readonly #settings: () => SessionSettings | undefined | null;
 	readonly #code: (kind: KindName) => ModelProviderRequests | undefined;
+	readonly #sent: ProviderSource["sent"];
 	/** `SessionModels`, held by the part's effect (`undefined`: none now). */
 	#held: Attached | undefined;
 	/** The models the settings named during the worker's life, by provider. */
@@ -90,13 +85,18 @@ export class ModelsInUse {
 	readonly #listeners = new Set<() => void>();
 	readonly #waiters = new Set<() => void>();
 
-	/** Models in use as `settings` name them, with each kind's request code from `code`. */
+	/**
+	 * Models in use as `settings` name them, with each kind's request code from `code`; each request a provider sends
+	 * through `streamSimple` told to `sent`.
+	 */
 	constructor(
 		settings: () => SessionSettings | undefined | null,
 		code: (kind: KindName) => ModelProviderRequests | undefined,
+		sent: ProviderSource["sent"],
 	) {
 		this.#settings = settings;
 		this.#code = code;
+		this.#sent = sent;
 	}
 
 	/**
@@ -157,7 +157,11 @@ export class ModelsInUse {
 	provider(held: Held): Provider {
 		const known = this.#providers.get(held.thing);
 		if (known?.ref === held.ref) return known.provider;
-		const provider = heldProvider(held, { models: (thing) => this.models(thing), code: (kind) => this.#load(kind) });
+		const provider = heldProvider(held, {
+			models: (thing) => this.models(thing),
+			code: (kind) => this.#load(kind),
+			sent: this.#sent,
+		});
 		this.#providers.set(held.thing, { ref: held.ref, provider });
 		return provider;
 	}

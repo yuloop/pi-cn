@@ -1,9 +1,5 @@
-// The sessions plugin's contract (`@earendil-works/p4/v1/sessions`, target §9, §20): the agent thing
-// (`pi.sessions.agent`: the session's agents, the rights over them, and the session's data, served from its own store),
-// the session workspace kind with its rows' summary and its readers' read mark (`ReadAt`), a conversation's run as the
-// worker reports it, where a session starts, `SessionStart` (what the start pass holds to start a worker) and
-// `AgentConversation`, one agent conversation on the session's worker (the transcript plugin draws it). The objects
-// between a session's worker and the server and a person's recent folders are the plugin's own (`own.ts`).
+// The sessions plugin's contract (`@earendil-works/p4/v1/sessions`, target §9, §20): the agent thing and session kind.
+// The objects between a session's worker and the server and a person's recent folders are the plugin's own (`own.ts`).
 
 import {
 	admin,
@@ -221,8 +217,8 @@ export const AgentKindV1 = sessionsPlugin.thing("agent", {
 });
 
 /**
- * Version 2: the input's start location is `at` or `nowhere` (a folder of its own per session went: a session starts
- * in This device's home). The members are version 1's. Version 1 stored no input (it had no `made`), so nothing
+ * Version 2: the input's start location is `at` or `nowhere` (no folder of its own per session: a session starts in
+ * This device's home). The members are version 1's. Version 1 stores no input (it has no `made`), so nothing
  * migrates; from version 2 on, A's `made` stores its input with each pending make, so a later change to the input
  * must accept stored ones.
  */
@@ -512,7 +508,7 @@ export const SAID_MAX = 1_000_000;
 export const Withdraw = obj({ item: int({ min: 1 }) });
 
 /**
- * What a withdrawal came to: `withdrawn`, out of the queue for good; `gone`, no longer queued (the run took it, or a
+ * What a withdrawal came to: `withdrawn`, out of the queue for good; `gone`, not queued (the run took it, or a
  * Stop withdrew it), so nothing changed.
  */
 export const Withdrawal = oneOf("withdrawn", "gone");
@@ -521,15 +517,14 @@ export const Withdrawal = oneOf("withdrawn", "gone");
  * One agent conversation of a session (the main one or a subagent's), on the session's worker, as the people let in on
  * the session's agent thing reach it: Durable's conversation view (`null` until it arrived, and for a key that is no
  * conversation of the session) with images as references, earlier pages and an image's bytes (Read), `submit` (Send:
- * every message, a turn, a steering message, a queued follow-up), `withdraw` (Send: a queued message taken back, only by its
- * sender) and `abort` (Stop). Its ticks are named like the agent thing's, so `admitBySessionAccess` grants each one the
- * caller's answer on A carries (Send and Stop include Read).
+ * every message, a turn, a steering message, a queued follow-up), `withdraw` (Send: a queued message taken back, only
+ * by its sender) and `abort` (Stop). Its ticks are named like the agent thing's, so `admitBySessionAccess` grants
+ * each one the caller's answer on A carries (Send and Stop include Read).
  * Images travel as references (`ImageReference`), never as bytes: a window of screenshots would weigh megabytes. The
  * transcript plugin draws it.
  */
 export const AgentConversation = sessionsPlugin.remote("agent-conversation", {
-	// 2: `submit` takes the message's parts (words and mentions), not its text. 3: `withdraw`. 4: `submit` takes
-	// `whenBusy`. An older holder waits `contract_mismatch` (a page from before reloads).
+	// An older holder waits `contract_mismatch` (a page from before reloads).
 	version: 4,
 	params: { session: SessionId, conversation: ConversationKey },
 	hostAddress: ({ session }) => Session({ session }),
@@ -570,7 +565,7 @@ export const FIRST_HERE = 4;
  * agent thing (`SessionAccess`) holds it. Everyone by name is `SessionHere`'s.
  */
 export const SessionPresence = sessionsPlugin.remote("presence", {
-	// 2: `count` and `first` instead of everyone (`here`); nothing stored, a page from before reloads.
+	// Nothing stored: a page from before reloads.
 	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
@@ -584,7 +579,7 @@ export const SessionPresence = sessionsPlugin.remote("presence", {
  * `SessionPresence`.
  */
 export const SessionHere = sessionsPlugin.remote("here", {
-	// 2: one whole list, no `more` (a page from before reloads).
+	// A page from before reloads.
 	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),

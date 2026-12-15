@@ -1,13 +1,8 @@
-// The agent thing's store (`AgentStore`, target §9): its tables' rows as named queries and every write: A's row made
-// before the session's commit (`insert`), the choices people and agents make (`setModel`, `moveLocation`,
-// `setCompaction`), the recent folders of the person who made a session (`remember`, from the make's values after its
-// commit) or moved it (with the move) (`recent`), the worker's reports through the fence (`report`), the session's
-// stand-in name cleared once its first message named it (`named`), A's removal with the worker's data (`remove`), and
-// the reads a move's report counts the stored choices naming things by (`agentChoices`, `settingChoices`;
-// `references.ts`). Each write is one transaction; the store object holds its line from a body through its commit, so a
-// body's reads are at its commit's turn. Every write but `insert` changes only rows that exist: after A went, a late
-// report or choice writes nothing. Server code of this plugin only: it checks no caller (A's admission gives the
-// methods; the checks a method makes beyond its tick are made before it is called).
+// The agent thing's store (`AgentStore`, target §9): its tables' rows as named queries and every write.
+// Each write is one transaction; the store object holds its line from a body through its commit, so a body's reads are
+// at its commit's turn. Every write but `insert` changes only rows that exist: after A went, a late report or choice
+// writes nothing. It checks no caller: A's admission gives the methods, and a method's checks beyond its tick are made
+// before it is called.
 
 import {
 	and,
@@ -112,10 +107,8 @@ export type ChoiceRow = Static<typeof ChoiceRow>;
 
 /** The agent thing's store: its rows as named queries (each a key or index search), and every write. */
 export const AgentStore = sessionsPlugin.local("store", {
-	// 3: `insert` takes the resolved location and its maker; `moveLocation` its mover; `recent`. 4: the row's
-	// `standIn`, `insert`'s, and `named`. 5: the row's `main`; `setTools`, `archive`; the archived conversations; the
-	// choices' `tools`, `name`, `forkedAt` and `reply`; `setMain`, `addAgent`. 6: a folder or path in either system's
-	// spelling (`FolderPath`: a Windows one too); a move of the main conversation moves the default too.
+	// A folder or path is in either system's spelling (`FolderPath`: a Windows one too); a move of the main
+	// conversation moves the default too.
 	version: 6,
 	params: {},
 	members: {
@@ -577,8 +570,8 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 		/**
 		 * Applies `report` (the fence let it through) over `row`: a whole one replaces the observed state, its unnamed
 		 * conversations removed with their choices (never the main one or a registered subagent: `ended`); changes set
-		 * what they carry, upsert the conversations they name and remove the ended ones with their choices. The newest message's and answer's times only move forward. Writes the
-		 * fence and the observed columns only, never a choice.
+		 * what they carry, upsert the conversations they name and remove the ended ones with their choices. The newest
+		 * message's and answer's times only move forward. Writes the fence and the observed columns only, never a choice.
 		 */
 		async function apply(tx: Tx, row: AgentLine, incarnation: string, report: Report): Promise<void> {
 			const { agentThing } = row;
@@ -653,7 +646,7 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 		}
 
 		/**
-		 * Removes a conversation a report no longer names, with its choices (decision 127), unless the server holds it: the
+		 * Removes a conversation a report no longer names, with its choices, unless the server holds it: the
 		 * main conversation (A's `main`) and a registered subagent (its choices row has a `name`) are A's, not the
 		 * worker's to end, so a report sent before it saw them (one under way at `addAgent` or `setMain`) keeps them.
 		 */
