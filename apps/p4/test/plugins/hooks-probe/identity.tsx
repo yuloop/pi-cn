@@ -103,7 +103,7 @@ import {
 	useViewChoices,
 	useViewOrder,
 } from "@earendil-works/p4/v1/web/kit";
-import { type ListGroup, useReportedList } from "@earendil-works/p4/v1/web/mentions";
+import { type ListGroup, type ListSource, useReportedList } from "@earendil-works/p4/v1/web/mentions";
 import { usePreference } from "@earendil-works/p4/v1/web/preferences";
 import { useModelNotice, useSessionModels } from "@earendil-works/p4/v1/web/providers";
 import {
@@ -113,7 +113,6 @@ import {
 	usePlaceActs,
 	useSessionAgent,
 } from "@earendil-works/p4/v1/web/sessions";
-import { useThingTitleScope } from "@earendil-works/p4/v1/web/things";
 import { useMarkRead, useOpenConversation, useSessionSide } from "@earendil-works/p4/v1/web/transcript";
 import { memo, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { BellKind, Flag, messages, Places } from "./contract.ts";
@@ -227,8 +226,8 @@ const PANES = ["left", "right"];
 
 /** What `useReportedList`'s fixture asks: a query, one group of one source (never rendered: nothing reports), limits. */
 const ASKED = { query: "" };
-const GROUPS: readonly ListGroup<{ readonly key: string }, string>[] = [
-	{ key: "probe", title: "Probe", sources: [{ key: "probe" }] },
+const GROUPS: readonly ListGroup<ListSource, string>[] = [
+	{ key: "probe", title: "Probe", sources: [{ key: "probe", component: () => null }] },
 ];
 const LIMITS = { group: 5, step: 10 };
 
@@ -329,7 +328,6 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
 	useTargetNames: ({ w, t }) => useTargetNames({ workspaces: [w], things: [t] }),
 	useThing: ({ w, t }) => useThing(BellKind, w, t as IdOf<typeof BellKind>, NO_READ),
 	useThingFaces: () => useThingFaces(),
-	useThingTitleScope: () => useThingTitleScope(),
 	useThings: ({ w }) => useThings(w),
 	useViewChoices: ({ target }) => useViewChoices(target, "page"),
 	useViewOrder: ({ target }) => useViewOrder(target, { where: "page" }),

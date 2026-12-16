@@ -5,8 +5,8 @@
 // + New opens the add sheet at once (Recommended first), Back closes it; a place opening with another app: its icon
 // labelled, a click on it leaves the coding app for that app in one step, Back returns, a session below it stays in the
 // coding app with no "Open in" in its ⋯, its link by id at once and its mark once its own facts are in; a level's
-// sessions all shown, newest first; a plugin's
-// section, its rows open and have their menus, the main area's gear opens the Settings face and Back returns; a
+// sessions all shown, newest first; archiving the shown session opens the one below it in place; a plugin's
+// section, its rows open and have their menus, a row menu's Settings opens the Settings face and Back returns; a
 // plugin's thing rows and sessions below a folded place have their menus, Hide on a shown override thing with things
 // off; a plugin's thing in a folded session linked as the rail knows it; a folded session renamed from its menu; a
 // redesign replacing `RailView` with `replaces`. The rest in a browser on the real server: `rail-view.test.ts`
@@ -269,6 +269,37 @@ describe("a level's sessions", () => {
 		assert.deepEqual(linesAtPi(), [...NEWER, LOOSE, P3]);
 		assert.deepEqual(page.errors, []);
 	});
+
+	it("archiving the shown one opens the one below it in its place; another's archive moves nothing (desktop)", async () => {
+		const inPi = NEWER.map((session, i) => ({
+			...sessionPlace(session, `S${i + 1}`),
+			facts: { touchedAt: ids.epochMs(100 - i) },
+		}));
+		page = await codingStandIns(
+			{
+				address: at([PI, NEWER[1]!]),
+				viewport: DESKTOP,
+				inPi,
+				answers: (call) => (call.method === "archiveWorkspace" ? { archived: true } : undefined),
+			},
+			context,
+		);
+		const archive = async (session: string) => {
+			await page!.user.click(await present(`[data-coding-item='${session}'] [data-coding-more]`));
+			await page!.user.click(await present("[data-coding-menu] [data-coding-action='pi.coding.archive']"));
+			await waitFor(() => assert.ok(document.querySelector("[data-coding-menu]") === null, "the menu closed"));
+		};
+		const before = page.log.moves.length;
+		await archive(NEWER[4]!);
+		assert.equal(page.log.moves.length, before, "not the shown one: no move");
+		await archive(NEWER[1]!);
+		await waitFor(() => assert.equal(page!.history.url, at([PI, NEWER[2]!])));
+		assert.ok(
+			page.log.moves.slice(before).every((move) => move.kind === "replace"),
+			"in place: Back never returns to it",
+		);
+		assert.deepEqual(page.errors, []);
+	});
 });
 
 // A place opening with another app links by its id at once (the page resolves the app on arrival); its mark waits for
@@ -345,8 +376,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await waitFor(() => assert.ok(document.querySelector("[data-coding-action]") === null, "the menu closed"));
 			if (viewport.phone)
 				await waitFor(() => assert.ok(document.querySelector("[data-coding-drawer] [data-coding-rail]") === null));
-			// The session's header has no gear: its row menu's Settings opens its Settings face; Back returns.
-			assert.ok(document.querySelector("[data-coding-settings-gear]") === null, "no gear");
+			// Its row menu's Settings opens its Settings face; Back returns.
 			const here = page.history.url;
 			await openRail(page, viewport);
 			await page.user.click(await present(`${rail} [data-test-pinned] [data-coding-more]`));

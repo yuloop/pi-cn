@@ -12,6 +12,7 @@ import type { ComponentType } from "react";
 
 export {
 	type Added,
+	type ConfirmPopoverProps,
 	type ConfirmSheetProps,
 	FromLabel,
 	type HostedViewProps,
@@ -147,7 +148,9 @@ export {
 	type Pressed,
 	pressedOf,
 	pressedStep,
+	type StepParts,
 	stepIndexKey,
+	stepParts,
 } from "./web/key-events.ts";
 export { useModalRouteHref } from "./web/links.ts";
 export type { Pending } from "./web/pending-key.ts";

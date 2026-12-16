@@ -14,11 +14,9 @@ export const messages = codingPlugin.messages({
 		whatToDo: "What do you want to do?",
 		startApp: "Start app",
 		startAppLine: "What everyone sees first, at home.",
-		/** The start screen's sentence: "Start a session in <place>, working in <folder on machine>". */
+		/** The start screen's sentence: "Start a session in <place> that works in <folder on machine>". */
 		startIn: "Start a session in",
-		/** What ends the sentence's first half, after the place. */
-		startPlaceEnd: ",",
-		startWorkingIn: "working in",
+		startWorkingIn: "that works in",
 		whereTitle: "Where the session is made",
 		findPlace: "Find a place",
 		/** The end of Where's list: a project made at the root, chosen at once. */
@@ -36,7 +34,6 @@ export const messages = codingPlugin.messages({
 		folder: "Folder",
 		chooseFolder: "Choose its folder.",
 		chooseFolderShort: "Choose",
-		plugins: "Plugins",
 		model: "Model",
 		next: "Next",
 		make: "Make",
@@ -46,8 +43,6 @@ export const messages = codingPlugin.messages({
 		expandRail: "Expand sidebar",
 		resizeRail: "Resize the sidebar",
 		settings: "Settings",
-		globalSettings: "Global settings",
-		settingsOf: (kind: string) => `${kind} settings`,
 		// The rail's top row.
 		new: "New",
 		searchMessages: "Search messages",

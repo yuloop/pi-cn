@@ -79,10 +79,18 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a row is measured in the commit that draws it, before the rows are placed again",
 		file: `${T}/list/virtual-list.tsx`,
-		find: "for (const row of s.entered) if (take(row, row.getBoundingClientRect().height)) changed = true;",
+		find: "if (take(row, box.height, box.width)) changed = true;",
 		replace: "",
 		tests: PAGE,
 		fails: "the top reached",
+	},
+	{
+		rule: "a row measured anew at another width moves the end's held room with its height",
+		file: `${T}/list/virtual-list.tsx`,
+		find: "if (holding && was !== undefined && was !== width) state.current.held += height - current.height(index);",
+		replace: "",
+		tests: PAGE,
+		fails: "no room once wide again",
 	},
 	{
 		rule: "only the reader's own input stops following the end",
@@ -156,8 +164,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "following, each layout pins the end",
 		file: `${T}/list/virtual-list.tsx`,
-		find: "} else if (s.following && s.glide === undefined) pin();\n\t\t\telse if (byHand",
-		replace: "} else if (false) pin();\n\t\t\telse if (byHand",
+		find: "} else if (s.following && s.glide === undefined) pin();",
+		replace: "} else if (false) pin();",
 		tests: PAGE,
 		fails: "frames short of the end",
 	},
@@ -339,10 +347,11 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "only a committed answer reports itself shown",
 		file: `${T}/rows/answer-row.tsx`,
-		find: "final={false}",
-		replace: "final={false}\n\t\t\ttracker={useTranscript().shown}",
+		find: "tracker={committed ? shown : undefined}",
+		replace: "tracker={shown}",
 		tests: PAGE,
 	},
+
 	{
 		rule: "only code mode's result lists nested calls",
 		file: `${T}/cards.ts`,
@@ -353,7 +362,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a result whose call isn't loaded is a call of its own",
 		file: `${T}/rows.ts`,
-		find: "if (id !== undefined && !called.has(id)) activity.call(calls.ofResult(entry, id, turns.author));",
+		find: "if (id !== undefined && !called.has(id)) activity.call(calls.ofResult(entry, id));",
 		replace: "",
 		tests: [`${T}/test/rows.test.ts`],
 	},
@@ -587,8 +596,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a side entry's component reading a route value needs the shape that parses it",
 		file: `${T}/contract.web.ts`,
-		find: "export function sidePart(entry: SideEntry<undefined> & { readonly route?: undefined }): SessionPart;",
-		replace: "export function sidePart(entry: SideEntry<never> & { readonly route?: undefined }): SessionPart;",
+		find: '\tentry: Omit<SideEntry<undefined>, "tabName"> & { readonly route?: undefined; readonly tabName?: undefined },',
+		replace:
+			'\tentry: Omit<SideEntry<never>, "tabName"> & { readonly route?: undefined; readonly tabName?: undefined },',
 		tests: [`${T}/test/session-parts.test.ts`],
 		types: true,
 	},

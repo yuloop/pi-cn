@@ -1,6 +1,12 @@
 // The base's one apply path (target §2, §21): `p4 apply`, `ControlPlugins`' `apply()` and an agent's shell call it.
-// The record's number comes next in rollout order: Chord starts an apply only after the previous one settled, and no
-// rollout ends without I/O, so an earlier apply's record is always taken first.
+// The records follow rollout order: Chord rolls applies out in the order they are called, but an apply's answer may
+// still wait for its base files' comparison when the next one's rollout ends; an apply records once every apply called
+// before it recorded or ended without a record (one cancelled before its rollout passes on the wait it had), so a
+// record's number comes next in rollout order.
+//
+// Each apply compares the base files' code once (`ObservedPlugins.changedBaseNow`, which the restart marks show): in
+// its page step, whose guard reads it, else once its rollout ended (a rollout stopped or failed before that step); the
+// record's `restartNeeded` is that comparison, so the guard and the answer never disagree.
 //
 // The record outlives whoever asked: the requester's abort counts only until the rollout's first step starts (before
 // it, the apply builds nothing); from then on the rollout runs under the server's own context to its end and is
@@ -9,10 +15,14 @@
 //
 // The server's and the page's steps report their hosts' complete failure lists by step, never by a host's name, which a
 // session may share; the apply path edits no other host's failures. The page's step publishes scripts and runs none:
-// what failed to load in the owner's pages (reported since, and not cleared by this step) is added to its host's
-// failures in the record, so `p4 apply` and the agents' tool say it. While the page's base build runs past its deadline
-// (`Bases.pageLate`), the page's step fails its host without waiting, so no apply queues behind it. What an apply in
-// flight waits on is told every minute (`onWaiting`), so a stuck apply says where it is.
+// what failed to load in the owner's pages (reported since, and not cleared by this step), taken when the step ends, is
+// added to its host's failures in the record, so `p4 apply` and the agents' tool say it. While the page's base build runs past its deadline
+// (`Bases.pageLate`), the page's step fails its host without waiting, so no apply queues behind it. While a file the
+// page's base read has code a restart would load (`ObservedPlugins.changedBaseNow`, of the files `Bases.pageRead`
+// names), the page's step fails its host too, publishing nothing, its lines `PAGE_BASE_CHANGED` and those files: plugin
+// scripts built against the newer `/v1` would fail in pages running the base the server built (a page loaded fresh
+// too), so they wait for the restart. What an apply in flight waits on is told every minute (`onWaiting`), so a stuck
+// apply says where it is.
 
 import {
 	awaitWithContext,
@@ -21,7 +31,7 @@ import {
 	withCancel,
 	withoutAbortSignal,
 } from "@earendil-works/chord/context";
-import type { AppliedChanges, Built, Plugins, RolloutHost, RolloutStep } from "@earendil-works/chord/plugins";
+import type { AppliedChanges, Built, RolloutHost, RolloutStep } from "@earendil-works/chord/plugins";
 import {
 	type AppliedHost,
 	type ApplyRecord,
@@ -34,11 +44,12 @@ import type { ApplyResult } from "@earendil-works/p4/v1/server";
 import type { ApplyRecords } from "./apply-records.ts";
 import type { Bases } from "./base-code.ts";
 import { failedPlugins, linesOf } from "./failure-lines.ts";
+import type { ObservedPlugins } from "./observed-plugins.ts";
 import type { PluginFailures } from "./plugin-failures.ts";
 
 /** What the apply path works with. */
 export type ApplyingOptions = {
-	readonly plugins: Pick<Plugins, "apply">;
+	readonly plugins: Pick<ObservedPlugins, "apply" | "changedBaseNow">;
 	readonly bases: Bases;
 	/**
 	 * The rollout's steps, in order: the server's, the runner's (the running workers), the page's publish; made for each
@@ -54,6 +65,12 @@ export type ApplyingOptions = {
 /** What an apply in flight waits on, and since when: "comparing the bases", or a rollout step ("rollout: workers"). */
 export type ApplyWaiting = { readonly on: string; readonly since: EpochMs };
 
+/**
+ * Why an apply's page step published nothing: its error's first line, the page base's changed files after it. Plugin
+ * scripts built against the changed base code would fail in pages running the old base.
+ */
+export const PAGE_BASE_CHANGED = "base code changed: restart first";
+
 /** How often an apply in flight tells what it waits on. */
 const TELL_MS = 60_000;
 
@@ -64,6 +81,8 @@ export class Applying {
 	readonly #own: Context;
 	/** What the apply in flight waits on now; `undefined` with none. */
 	#waiting: ApplyWaiting | undefined;
+	/** Settles once the last apply called recorded (or ended without a record): the next records after it. */
+	#recordTurn: Promise<void> = Promise.resolve();
 
 	/** What the apply in flight waits on now (the server's status says it); `undefined` with none. */
 	get waiting(): ApplyWaiting | undefined {
@@ -113,6 +132,13 @@ export class Applying {
 				return steps.workers.reload(built, context);
 			},
 		};
+		/** This apply's one comparison of the base files' code, once its page step made it. */
+		let compared: readonly string[] | undefined;
+		/**
+		 * The load failures the owner's pages reported, as this apply's publication left them: its record lists them,
+		 * taken when the step ends (a later rollout may publish again before this apply's turn to record).
+		 */
+		let loads: readonly FailedPlugin[] = [];
 		const web: RolloutStep = {
 			...steps.web,
 			reload: async (built, context) => {
@@ -123,15 +149,34 @@ export class Applying {
 				const late = bases.pageLate();
 				if (late !== undefined)
 					return { hosts: [{ kind: "failed", host: steps.web.name, error: new Error(late) }] };
-				return this.#webStep(steps.web, built, context);
+				// Scripts built against base code the pages don't run yet would fail there (a name their `/v1` lacks):
+				// the pages keep their set, Chord keeps its plugins dirty, the first apply after the restart publishes it.
+				compared = await plugins.changedBaseNow();
+				const held = bases.pageRead(compared);
+				if (held.length > 0) {
+					const error = new Error([PAGE_BASE_CHANGED, ...held].join("\n"));
+					return { hosts: [{ kind: "failed", host: steps.web.name, error }] };
+				}
+				const reloaded = await this.#webStep(steps.web, built, context);
+				loads = this.#options.failures.webLoads();
+				return reloaded;
 			},
 		};
+		const before = this.#recordTurn;
+		const turn = Promise.withResolvers<void>();
+		this.#recordTurn = turn.promise;
 		const recorded = (async () => {
 			try {
 				waits("building");
-				const applied = await plugins.apply([server, workers, web], run.context);
-				return { ...applied, comparison, record: this.#record(applied, comparison, web.name) };
+				const rolled = await plugins.apply([server, workers, web], run.context);
+				const restartNeeded = compared ?? (await plugins.changedBaseNow());
+				const applied = { ...rolled, restartNeeded };
+				await before;
+				return { ...applied, comparison, record: this.#record(applied, comparison, web.name, loads) };
 			} finally {
+				// Settled with the one before it: an apply ending without a record (cancelled before its rollout) still
+				// keeps the next one waiting for the earlier ones' records.
+				turn.resolve(before);
 				run.release();
 				done();
 			}
@@ -165,11 +210,15 @@ export class Applying {
 
 	/**
 	 * Records `applied` with `comparison` as the next apply: its number, then the record and its file. The page's step
-	 * (`web`, its name) lists the load failures the owner's pages reported beside its build failures.
+	 * (`web`, its name) lists `loads`, the load failures the owner's pages reported, beside its build failures.
 	 */
-	#record(applied: AppliedChanges, comparison: BaseComparison, web: string): ApplyRecord {
-		const { records, failures } = this.#options;
-		const loads = failures.webLoads();
+	#record(
+		applied: AppliedChanges,
+		comparison: BaseComparison,
+		web: string,
+		loads: readonly FailedPlugin[],
+	): ApplyRecord {
+		const { records } = this.#options;
 		const record: ApplyRecord = {
 			seq: records.next(),
 			appliedAt: epochNow(),

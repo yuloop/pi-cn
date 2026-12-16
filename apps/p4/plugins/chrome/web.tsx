@@ -16,22 +16,16 @@ import {
 } from "@earendil-works/p4/v1/web";
 import { modalRouteView, PageRoot } from "@earendil-works/p4/v1/web/kit";
 import { preferenceView } from "@earendil-works/p4/v1/web/preferences";
-import { AccountPart } from "./account.tsx";
-import { PlacedSwitcher } from "./app-switcher.tsx";
 import { AppTilesPart } from "./app-tiles.tsx";
-import { ChromeMenuPart } from "./chrome-menu.tsx";
 import { ChromeCommandsHold, chromeCommands } from "./commands.tsx";
 import {
-	Account,
-	AppSwitcher,
 	AppTiles,
-	ChromeMenu,
+	HostKeepsSignIn,
 	MeModalRoute,
 	meRoute,
 	PersonInitial,
 	PluginsPage,
 	TitleBarItem,
-	TitleBarTitle,
 } from "./contract.web.ts";
 import { Frame } from "./frame.tsx";
 import { LanguagePicker } from "./language.tsx";
@@ -46,18 +40,15 @@ import { PluginsPage as PluginsPagePart, PluginsSettingRow } from "./plugins-pag
 import { Theme } from "./preferences.ts";
 import { TextBigger, TextReset, TextSizeHold, TextSmaller } from "./text-size.tsx";
 import { AppearanceHold, ThemePicker } from "./theme.tsx";
-import { TitleBarItemPart, TitleBarTitlePart } from "./title-bar-items.tsx";
+import { TitleBarItemPart } from "./title-bar-items.tsx";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	host.serve(HostKeepsSignIn, { compose: (table) => table.some((entry) => entry.value) });
 	pluginTitle(self, { plugin: chromePlugin.name, title: messages.message("plugin"), icon: MenuIcon });
 	self.contribute(PageRoot, Frame);
 	self.contribute(Components, [
 		componentOf(TitleBarItem, TitleBarItemPart),
-		componentOf(TitleBarTitle, TitleBarTitlePart),
-		componentOf(AppSwitcher, PlacedSwitcher),
 		componentOf(AppTiles, AppTilesPart),
-		componentOf(ChromeMenu, ChromeMenuPart),
-		componentOf(Account, AccountPart),
 		componentOf(PersonInitial, PersonInitialPart),
 		componentOf(PluginsPage, PluginsPagePart),
 	]);

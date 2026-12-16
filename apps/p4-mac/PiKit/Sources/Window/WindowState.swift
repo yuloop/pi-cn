@@ -3,7 +3,7 @@
 // ERNDL-1474's section "The window's states (macOS and Windows apps)" with ERNDL-1185's "Recovery" rows, shared with
 // the Windows app: the same states, events, effects and debug strings. Both run as
 // `apps/p4/plugins/host-bridge/spec/reference-window.ts`, whose traces (`conformance.json`, `windowTraces`)
-// this table passes (ConformanceTests.swift). The window model (PiWindowModel.swift) feeds it what happens (WebKit's
+// this table passes (ConformanceTests.swift). The window's page model (PageModel.swift) feeds it what happens (WebKit's
 // navigations, the command channel, the sign-in's scripts, the page's bridge, the person's Reload, Sign in and Show
 // anyway) and runs the effects it returns; how it derives the events from WebKit's is written there. The cover shows
 // the state's debug line while the page is not on screen, and the fallback's words and actions.
@@ -488,7 +488,7 @@ struct WindowMachine: Equatable {
 	/// Keeps `route` as the last known one if the window may load it after a sign-in: not under `/_p4/`, which only the
 	/// app's own steps use.
 	private mutating func learn(_ route: String?) {
-		guard let route, !route.hasPrefix("/_p4/") else { return }
+		guard let route, PageRoute.isRoute(route) else { return }
 		self.route = route
 	}
 }

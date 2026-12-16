@@ -18,6 +18,8 @@ p4 apply           build the plugins changed since the start or the last apply, 
                    base files changed since the start ("restart needed": `p4 restart` applies them)
 p4 list            the Pis on this machine and their state (--json: as one JSON object, for the apps that read it)
 p4 paths           where the Pi keeps its files (--json: as one JSON object)
+p4 plugin check    check a plugin's repository (the working folder by default) as p4 would load it, no Pi asked: one
+                   line per finding (--json: the findings), exit 1 on an error
 ```
 
 `--pi <name>` names a Pi; without an option it is the default Pi, named `default`, on port 8799. A Pi keeps each kind
@@ -67,7 +69,7 @@ not over HTTP, and sends no token: the trust boundary is the OS user. Every proc
 apply (the owner's programs, plugins, an agent's tools); no other user can. On Windows the socket is a named pipe,
 whose name any local user could take: there the server proves itself with a key in the data directory before the
 command asks, so another user can keep a Pi from starting but never answer as it. p4 runs on Windows, and every command
-says first that "p4 on Windows is in progress (ERNDL-1059)": a stop that has to kill ends each process at once (no
+says first that "Pi Roam on Windows is in progress (ERNDL-1059)": a stop that has to kill ends each process at once (no
 process groups, no graceful signals there), and SSH hosts refuse with those same words. The built-in key vault works
 there, its key unencrypted beside the data directory and protected only by the profile's access list, which the
 command says too.
@@ -143,6 +145,8 @@ first apply; a release records none, its code changes by an upgrade).
   skills on the session's machine listed in the agents' prompt and offered by `@`, by two switches, one seeded in Pi;
   prompt templates: the templates on the session's machine a person picks, by two switches, one seeded in Pi; Settings
   lists the files, the skills and the templates at the place);
+  `docs` (the agents' `identity` section, what Pi and Pi Roam are, and their `docs__list` and `docs__read` tools over
+  Pi Roam's shipped docs, `pi:<topic>`, and every plugin's README and `docs/`);
   `environments` (the machine interface, This device, the machine rule, the keeper of machine connections, HTTP
   requests sent from a machine); `ssh` (the SSH host machine kind: its connections, keys, the owners' ssh aliases);
   `mcp` (the MCP server kind: a Model Context Protocol server Pi's server connects to over HTTP or as a program on This
@@ -164,13 +168,13 @@ first apply; a release records none, its code changes by an upgrade).
   (the model provider interface and its kinds, a login's source); `login-import` (the owner's API keys found on the
   server's machine, in its login shell's environment or pi's auth.json, taken over as sign-ins; a key from a variable
   keeps following it); `shell-env` (the login shell's environment on the server's machine, read and followed as its
-  startup files change); `secrets` (encrypted values, startup recovery and the fixed file key
-  custodian, sealed values); `backup` (backup targets, uploads, restore, and what a restore carries over on top of
+  startup files change); `secrets` (encrypted and sealed values, the default file vault and migration to macOS
+  Keychain or a plugin vault); `backup` (backup targets, uploads, restore, and what a restore carries over on top of
   the restored Pi);
   `search` (the derived transcript index in `server/search.sqlite` under the data directory, created or replaced only
   at server startup and kept out of Radius backups);
-  `layout` (the pane grid); `preferences` (versioned personal values and contributed editors); `chrome` (the page's
-  frame, the app switcher and the app tiles, the person's settings, personal appearance and language); `home` (the home app: a
+  `layout` (the pane grid); `preferences` (versioned personal values, their controls and the sections plugins add to the person's settings); `chrome` (the page's
+  frame, the title bar and the app tiles, the person's settings, personal appearance and language); `home` (the home app: a
   fresh Pi's home, the Pi Roam intro, the app tiles and the first-start cards); `host-bridge` (the page's side of the channel to the desktop
   apps and the Radius shell, the script a page with no sign-in runs to tell its host, `signed-out.ts`, and the fixture
   every host's tests load, `spec/fixture/`); `coding` (the coding app and its workspace kinds);

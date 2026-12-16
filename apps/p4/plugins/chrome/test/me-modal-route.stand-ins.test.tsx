@@ -1,19 +1,31 @@
-// The person's own modal route (`me-modal-route.tsx`, `?modal=pi.chrome.me[/<section>]`) on page stand-ins, over the
-// chrome's frame, their sign-ins (`MySignIns`) the case's and this page's own sign-in its token in this tab's storage,
-// a preference row of the case's own beside the chrome's. On a desktop: the person heads it on one line, the dialog's
-// title (their initial and their name, their role the profile's alone); its sections in groups under their headings
-// (You: Profile; Your preferences: Preferences; Sign-ins and security: Sign-ins), the start showing the profile, the
-// chosen section's link taking the focus as it opens; a section's plain link chooses it in place (a replace, no step);
-// a piece no section has (an old preference's) goes back to the start in place; the profile as rows (name, role: Owner
-// or Person, groups, "None" for none), the name renamed in a sheet of its own, Escape in its field ending the edit
-// alone, the modal route dimmed meanwhile; the preferences as every preference's row under its group's heading (the
-// chrome's and the case's sharing Appearance, one of no group last), a description under its title; Sign out neutral
-// (at the navigation's foot, in this browser's sheet), one request for two clicks while its answer is on its way, its
-// failure in the chrome's words; the close button closes it in place for a page that came with it. On a phone: the
-// head, the groups as rows, Sign out below them (the same), a row chooses its section in place, its bar Back, the
-// section's title, then the close button, Back to the rows in place. In a browser (`me-modal-route.test.ts`): opened
-// from the account at both widths and both colour schemes, Back and Forward, the sign-ins listed and ended, Escape, the
-// focus after a reload, the sizes.
+// The person's own modal route (`me-modal-route.tsx`, `me-profile.tsx`, `me-preferences.tsx`, `me-sign-ins.tsx`,
+// `setting-row.tsx`, `?modal=pi.chrome.me[/<section>]`) on page stand-ins, over the chrome's frame, their sign-ins
+// (`MySignIns`) the case's and this page's own sign-in its token in this tab's storage, a preference and a section of
+// the case's own beside the chrome's. On a desktop: the person heads it on one line, the dialog's title (their initial
+// and their name, their role the profile's alone); its sections in groups under their headings (You: Profile; Your
+// preferences: Preferences, then each plugin's section; Sign-ins and security: Sign-ins), the start showing the
+// profile, the chosen section's link taking the focus as it opens; a section's plain link chooses it in place (a
+// replace, no step); a piece no section has (an old preference's) goes back to the start in place, a plugin's section
+// no plugin adds is "Not available"; a plugin's section gets its own segments and changes them in place. The profile as
+// the modal route's rows (name, role: Owner or Person, groups, "None" for none), each row's end named by its label
+// (`aria-labelledby`); the name in a field of its row, saved as it is left: a changed name sent once, an unchanged or
+// empty one not (the field showing the name again), a refusal said under it with what was typed kept; Escape in it
+// taking back the edit alone, the next closing the modal route. The preferences as every preference's row under its
+// group's heading (the chrome's and the case's sharing Appearance, one of no group last), a line under its title
+// naming its control too; a pick from a choice's list saved. The sign-ins: this browser's first under its heading
+// wherever the server's order puts it, then the others in that order, each row its name and its facts (when last used,
+// when and how it signed in), no sheet; each row's one control its Sign out, named for its sign-in, asking in place
+// (Cancel focused): Cancel signs out nothing, the act revokes that sign-in once, its row goes, the focus moves to the
+// next row's Sign out (the section's heading after the last one, a line then saying none is left) and the page says it
+// was signed out; a refusal stays in the question, the row kept. Sign out neutral at the navigation's foot and asked in
+// this browser's row, one request for two clicks while its answer is on its way, its failure in the chrome's words; the
+// close button closes it in place for a page that came with it. On a phone: the head, the groups as rows, Sign out
+// below them (the same), a row chooses its section in place, its bar Back, the section's title, then the close button,
+// Back to the rows in place; a row's end stacks under its label; a sign-in signed out in place as on a desktop. Where
+// the page's host keeps its sign-in: no Sign out at the navigation's foot, below the phone's rows or in this browser's
+// row, the other rows' kept. In a
+// browser (`me-modal-route.test.ts`): opened from the account at both widths and both colour schemes, Back and Forward,
+// the sign-ins listed and signed out, Escape, the focus after a reload, the sizes.
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
@@ -28,6 +40,7 @@ import {
 	type PluginFacet,
 	plugin,
 	SIGN_OUT_PATH,
+	type SignInId,
 	Translations,
 } from "@earendil-works/p4/v1";
 import { MySignIn, MySignIns } from "@earendil-works/p4/v1/sign-in";
@@ -39,11 +52,16 @@ import {
 	type StandInGroup,
 	standInRows,
 } from "@earendil-works/p4/v1/testing/page";
-import { RowList, ValueRow } from "@earendil-works/p4/v1/web";
-import { type PreferenceRowProps, preferenceView } from "@earendil-works/p4/v1/web/preferences";
+import { type OnPiece, SettingsIcon } from "@earendil-works/p4/v1/web";
+import {
+	type PreferenceControlProps,
+	type PreferenceSectionProps,
+	preferenceSection,
+	preferenceView,
+} from "@earendil-works/p4/v1/web/preferences";
 import { waitFor } from "@testing-library/dom";
 import { SIGN_OUT_FAILED } from "./chrome-page.ts";
-import { Root } from "./chrome-stand-ins.tsx";
+import { HOST_KEEPS, Root } from "./chrome-stand-ins.tsx";
 
 const anna = ids.person("anna");
 
@@ -57,20 +75,24 @@ const OWN: MySignIn = {
 	lastUsedAt: ids.epochMs(2000),
 };
 
-/** Anna's sign-ins: this browser's. */
-const SIGN_INS: StandIn = (() => {
-	const rows = standInRows("my-sign-ins", ordered(MySignIn, { key: ["signIn"] }), [OWN]);
-	return {
-		serve: (host) => {
-			rows.serve(host);
-			host.serve(MySignIns, (_params, _principal, self) => ({
-				list: rows.list(self, "list").value,
-				more: async () => null,
-				revoke: async () => true,
-			}));
-		},
-	};
-})();
+/** Anna's sign-ins, as the server orders them: the latest used first. This browser's alone unless a case sets more. */
+const SIGN_IN_ROWS = standInRows(
+	"my-sign-ins",
+	ordered(MySignIn, { key: ["signIn"], order: ["lastUsedAt"], direction: "desc" }),
+	[OWN],
+);
+
+/** Anna's sign-ins: `revoke` recorded and answered by the case (`revoking`). */
+const SIGN_INS: StandIn = {
+	serve: (host, calls) => {
+		SIGN_IN_ROWS.serve(host);
+		host.serve(MySignIns, (_params, _principal, self) => ({
+			list: SIGN_IN_ROWS.list(self, "list").value,
+			more: async () => null,
+			revoke: (args, ctx) => calls.answer({ contract: "pi.sign-in.mine", params: {}, method: "revoke", args }, ctx),
+		}));
+	},
+};
 
 /** Kids, managed by the owners, with Anna in it (twice: by hand and by a link: one group all the same). */
 const KIDS: StandInGroup = {
@@ -78,21 +100,63 @@ const KIDS: StandInGroup = {
 	members: [{ person: anna, name: "Anna", source: { kind: "manual" }, removable: true }],
 };
 
-/** The case's own preferences: one in the chrome's Appearance group with a line, one in no group. */
+/** The case's own preferences: one in the chrome's Appearance group with a line, one in no group; and a section. */
 const probe = plugin("x-me-probe");
 const words = probe.messages({
-	en: { motion: "Reduce motion", appearance: "Appearance", motionHint: "Fewer moving parts", sound: "Sound" },
+	en: {
+		motion: "Reduce motion",
+		appearance: "Appearance",
+		motionHint: "Fewer moving parts",
+		sound: "Sound",
+		section: "Probe",
+		inviteLink: "Invite link",
+	},
 });
+
+/** Another browser of Anna's, signed in by an invite link and used after this one. */
+const SAFARI: MySignIn = {
+	signIn: ids.signIn("s2"),
+	provider: "invite",
+	via: words.message("inviteLink"),
+	label: "Safari · iPhone",
+	kind: "browser",
+	createdAt: ids.epochMs(500),
+	lastUsedAt: ids.epochMs(3000),
+};
+
+/** A browser that named neither itself nor its system, used before this one. */
+const UNNAMED: MySignIn = {
+	signIn: ids.signIn("s3"),
+	provider: "test",
+	label: "",
+	kind: "browser",
+	createdAt: ids.epochMs(100),
+	lastUsedAt: ids.epochMs(1000),
+};
 const MOTION = probe.preference("motion", { version: 1, schema: bool(), default: false });
 const SOUND = probe.preference("sound", { version: 1, schema: bool(), default: false });
 
-/** A preference's row as its plugin draws it: its label and its line, read only. */
-function ProbeRow({ label, description }: PreferenceRowProps) {
+/** A preference's control as its plugin draws it: a value, named by its row. */
+function ProbeControl({ labelledBy, describedBy }: PreferenceControlProps) {
 	return (
-		<RowList>
-			<ValueRow data={{ "data-probe-row": label }} description={description} label={label} value="Off" />
-		</RowList>
+		<output aria-describedby={describedBy} aria-labelledby={labelledBy} data-probe-control="">
+			Off
+		</output>
 	);
+}
+
+/** The case's section: its own segments shown, a button changing them (in place, as the modal route's every change). */
+function ProbeSection({ piece, onPiece }: PreferenceSectionProps) {
+	return (
+		<button data-probe-section={piece.join("/")} onClick={() => deeper(onPiece)} type="button">
+			Deeper
+		</button>
+	);
+}
+
+/** Asks for the section's piece `deeper`, as a step. */
+function deeper(onPiece: OnPiece): void {
+	onPiece(["deeper"], "push");
 }
 
 const preferences: PluginFacet<P4Principal> = {
@@ -104,12 +168,18 @@ const preferences: PluginFacet<P4Principal> = {
 			title: words.message("motion"),
 			group: words.message("appearance"),
 			description: words.message("motionHint"),
-			component: ProbeRow,
+			component: ProbeControl,
 		});
 		preferenceView(self, {
 			preference: SOUND,
 			title: words.message("sound"),
-			component: ProbeRow,
+			component: ProbeControl,
+		});
+		preferenceSection(self, {
+			name: "probe",
+			title: words.message("section"),
+			icon: SettingsIcon,
+			component: ProbeSection,
 		});
 	}),
 };
@@ -122,6 +192,9 @@ const realFetch = globalThis.fetch;
 
 afterEach(async () => {
 	globalThis.fetch = realFetch;
+	renamed = () => undefined;
+	revoking = revoked;
+	SIGN_IN_ROWS.set([OWN]);
 	const opened = page;
 	page = undefined;
 	if (opened === undefined) return;
@@ -144,12 +217,87 @@ function present(selector: string): Promise<HTMLElement> {
 /** The texts of what `selector` finds, in order. */
 const texts = (selector: string) => [...document.querySelectorAll(selector)].map((element) => element.textContent);
 
+/** The name's field, once there. */
+const nameField = () => present("[data-me-name] input") as Promise<HTMLInputElement>;
+
 /** The section the modal route shows (`data-me-shown`), once one is. */
 const shown = () => document.querySelector<HTMLElement>("[data-me-shown]")?.dataset.meShown;
 
-/** Anna's page at `address`, an owner or a member, this tab's sign-in `s1`, at `viewport`, the chrome's frame drawn. */
-async function opened(address: string, viewport: Viewport = DESKTOP, owner = false): Promise<PageStandIns> {
-	const row: PiPersonRow = { person: anna, name: "Anna", owner, machineOwner: false, firstRole: null, roleCount: 0 };
+/** How the case answers a rename of Anna (`Person.renamePerson`): none (the default) refuses it. */
+let renamed: (name: string) => unknown = () => undefined;
+
+/** Revokes sign-in `signIn` as the server does: its row goes from the list, then the call answers. */
+function revoked(signIn: SignInId): boolean {
+	SIGN_IN_ROWS.set(SIGN_IN_ROWS.rows.filter((row) => row.signIn !== signIn));
+	return true;
+}
+
+/** How the case answers a revoke of one of Anna's sign-ins (`MySignIns.revoke`): by default as the server does. */
+let revoking: (signIn: SignInId) => boolean = revoked;
+
+/** The sign-ins the page revoked, in order. */
+const revokes = () =>
+	page!.log.calls.flatMap(({ method, args }) =>
+		// The log keeps a call's arguments as sent: `revoke`'s, which its schema checked.
+		method === "revoke" ? [(args as { readonly signIn: SignInId }).signIn] : [],
+	);
+
+/** The groups of sign-ins shown: each one's key, its heading and its rows' sign-ins. */
+const signInGroups = () =>
+	[...document.querySelectorAll<HTMLElement>("[data-sign-in-group]")].map((group) => [
+		group.dataset.signInGroup,
+		group.querySelector("h3")?.textContent,
+		[...group.querySelectorAll<HTMLElement>("[data-sign-in]")].map((row) => row.dataset.signIn),
+	]);
+
+/** The facts sign-in `signIn`'s row shows under its name, in order. */
+const factsOf = (signIn: string) =>
+	[...document.querySelectorAll(`[data-sign-in="${signIn}"] [data-sign-in-facts] > * > *`)].map(
+		(fact) => fact.textContent,
+	);
+
+/** Sign-in `signIn`'s Sign out, once there. */
+const signOutOf = (signIn: string) => present(`[data-sign-in-out="${signIn}"]`);
+
+/** Opens sign-in `signIn`'s question from its Sign out; answers the question once it shows. */
+async function asks(signIn: string): Promise<HTMLElement> {
+	await page!.user.click(await signOutOf(signIn));
+	return present(`[data-sign-in-ask="${signIn}"]`);
+}
+
+/** Whether the focus is on sign-in `signIn`'s Sign out. */
+const focusedOn = (signIn: string) => document.activeElement?.getAttribute("data-sign-in-out") === signIn;
+
+/** What the page last announced politely (Elanor's live region), once it says something. */
+const announced = () => document.querySelector('[data-elanor-announcer="polite"]')?.textContent ?? "";
+
+/** Anna as the Pi's people list her, named `name`. */
+const annaRow = (name: string, owner: boolean): PiPersonRow => ({
+	person: anna,
+	name,
+	owner,
+	machineOwner: false,
+	firstRole: null,
+	roleCount: 0,
+});
+
+/** The renames the page sent, each its name. */
+const renames = () =>
+	page!.log.calls.flatMap(({ method, args }) =>
+		method === "renamePerson" ? [(args as { readonly name: string }).name] : [],
+	);
+
+/**
+ * Anna's page at `address`, an owner or a member, this tab's sign-in `s1`, at `viewport`, the chrome's frame drawn;
+ * `host` a host's facet beside it (none: a browser tab).
+ */
+async function opened(
+	address: string,
+	viewport: Viewport = DESKTOP,
+	owner = false,
+	host?: PluginFacet<P4Principal>,
+): Promise<PageStandIns> {
+	const row = annaRow("Anna", owner);
 	page = await pageStandIns(
 		{
 			as: { person: anna, name: "Anna", owner },
@@ -158,9 +306,16 @@ async function opened(address: string, viewport: Viewport = DESKTOP, owner = fal
 			groups: [KIDS],
 			serve: [SIGN_INS],
 			builtIns: ["chrome", "things", "layout", "preferences"],
-			facets: [preferences],
+			facets: host === undefined ? [preferences] : [preferences, host],
 			address,
 			viewport,
+			// A rename's and a revoke's arguments as their schemas checked them.
+			answers: (call) =>
+				call.method === "renamePerson"
+					? renamed((call.args as { readonly name: string }).name)
+					: call.method === "revoke"
+						? revoking((call.args as { readonly signIn: SignInId }).signIn)
+						: undefined,
 		},
 		context,
 	);
@@ -171,8 +326,8 @@ async function opened(address: string, viewport: Viewport = DESKTOP, owner = fal
 }
 
 /**
- * Clicks `signOut` twice while the sign-out is on its way: one request, Sign out disabled meanwhile, then its failure
- * (a 500) said in the chrome's words.
+ * Clicks `signOut` twice while the sign-out is on its way: one request, Sign out disabled (or pending) meanwhile, then
+ * its failure (a 500) said in the chrome's words.
  */
 async function signsOutOnce(signOut: HTMLElement): Promise<void> {
 	let sent = 0;
@@ -185,7 +340,12 @@ async function signsOutOnce(signOut: HTMLElement): Promise<void> {
 		});
 	};
 	await page!.user.click(signOut);
-	await waitFor(() => assert.ok(sent === 1 && signOut.hasAttribute("disabled"), "sent once, disabled"));
+	await waitFor(() =>
+		assert.ok(
+			sent === 1 && (signOut.hasAttribute("disabled") || signOut.getAttribute("aria-busy") === "true"),
+			"sent once, disabled",
+		),
+	);
 	signOut.click();
 	answer(new Response(null, { status: 500 }));
 	await waitFor(() => assert.equal(document.querySelector("[data-error-line]")?.textContent, SIGN_OUT_FAILED));
@@ -193,7 +353,6 @@ async function signsOutOnce(signOut: HTMLElement): Promise<void> {
 }
 
 describe("the person's own modal route on a desktop", () => {
-	// Review round 2 (B): the person heads it, one line, no "Your page"; their role is the profile's alone.
 	it("is headed by the person on one line, its title: their initial and their name, nothing more", async () => {
 		await opened(at(), DESKTOP, true);
 		const title = await present("[data-me] h2");
@@ -213,7 +372,7 @@ describe("the person's own modal route on a desktop", () => {
 		await waitFor(() =>
 			assert.deepEqual(
 				[...document.querySelectorAll<HTMLElement>("[data-me-section]")].map((link) => link.dataset.meSection),
-				["profile", "preferences", "sign-ins"],
+				["profile", "preferences", "probe", "sign-ins"],
 			),
 		);
 		assert.deepEqual(
@@ -223,7 +382,7 @@ describe("the person's own modal route on a desktop", () => {
 			]),
 			[
 				["You", ["Profile"]],
-				["Your preferences", ["Preferences"]],
+				["Your preferences", ["Preferences", "Probe"]],
 				["Sign-ins and security", ["Sign-ins"]],
 			],
 		);
@@ -235,14 +394,12 @@ describe("the person's own modal route on a desktop", () => {
 		);
 	});
 
-	// Review round 2 (B): the focus went to the first link whatever the section.
 	it("focuses the chosen section's link as it opens on a section", async () => {
 		await opened(at("sign-ins"));
 		const link = await present("[data-me-section='sign-ins']");
 		await waitFor(() => assert.ok(document.activeElement === link, "the chosen section's link focused"));
 	});
 
-	// Review round 2 (A.3): a plain link, no mark: the address decides it is in place.
 	it("chooses a section by its plain link in place: a replace, no step", async () => {
 		const page = await opened(at("profile"));
 		const link = await present("[data-me-section='sign-ins']");
@@ -262,12 +419,34 @@ describe("the person's own modal route on a desktop", () => {
 		await waitFor(() => assert.equal(shown(), "profile"));
 	});
 
-	it("shows the profile as rows under its heading: name, role, groups", async () => {
+	it("says Not available for a plugin's section no plugin adds, the address kept", async () => {
+		const page = await opened(at("gone"));
+		await waitFor(() => assert.equal(shown(), "unknown"));
+		assert.ok(document.querySelector('[data-me-shown="unknown"]')?.textContent !== "", "Not available said");
+		assert.equal(page.history.url, at("gone"));
+	});
+
+	it("draws a plugin's section at its own segments, and changes them in place", async () => {
+		const page = await opened(at("probe/first"));
+		const section = await present('[data-me-shown="probe"] [data-probe-section="first"]');
+		assert.equal(document.querySelector("[data-me] h3")?.textContent, "Probe", "its title over it");
+		const before = page.log.moves.length;
+		await page.user.click(section);
+		await waitFor(() => assert.equal(page.history.url, at("probe/deeper")));
+		assert.deepEqual(page.log.moves.slice(before), [{ kind: "replace", to: at("probe/deeper") }], "in place");
+		await present('[data-probe-section="deeper"]');
+	});
+
+	it("shows the profile as rows under its heading: name, role, groups, each row's end named by its label", async () => {
 		await opened(at("profile"), DESKTOP, true);
 		await waitFor(() => assert.equal(document.querySelector("[data-me-groups]")?.textContent, "GroupsKids"));
 		assert.equal(document.querySelector("[data-me-shown] h3, [data-me] h3")?.textContent, "Profile");
-		assert.equal(document.querySelector("[data-me-name]")?.textContent, "NameAnna");
 		assert.equal(document.querySelector("[data-me-role]")?.textContent, "RoleOwner", "an owner's role");
+		const field = await nameField();
+		assert.equal(field.value, "Anna");
+		const label = document.getElementById(String(field.getAttribute("aria-labelledby")));
+		assert.equal(label?.textContent, "Name", "the field named by its row's label");
+		assert.ok(label?.closest("[data-me-name]") === field.closest("[data-me-name]"), "the label its row's own");
 	});
 
 	it("says None for no group, and Person for a member's role", async () => {
@@ -276,64 +455,145 @@ describe("the person's own modal route on a desktop", () => {
 		await waitFor(() => assert.equal(document.querySelector("[data-me-groups]")?.textContent, "GroupsNone"));
 		assert.equal(document.querySelector("[data-me-role]")?.textContent, "RolePerson", "a member's role");
 	});
+});
 
-	// Review round 2 (A.7): Escape in the field closed the modal route with the edit.
-	it("renames in a sheet of its own; Escape in its field ends the edit alone, the next closes the modal route", async () => {
+describe("the person's name in their own modal route", () => {
+	it("saves a changed name as its field is left, once, and shows the name saved", async () => {
 		const page = await opened(at("profile"));
-		// The modal route's focus lands on the chosen section's link as it opens: a field focused before it would lose it.
-		await waitFor(() =>
-			assert.ok(document.activeElement?.getAttribute("data-me-section") === "profile", "the modal route's focus"),
-		);
-		// A button once the person's hold says they may rename (drawn with their name before).
-		await page.user.click(await present("button[data-me-name]"));
-		const field = await present("[data-me-rename] [data-things-row-rename]");
-		await waitFor(() => assert.ok(document.activeElement === field, "the name's field focused"));
-		await waitFor(() => assert.ok(document.querySelector("[data-me][data-nested-dialog-open]") !== null, "dimmed"));
-		await page.user.keyboard("{Escape}");
-		await waitFor(() => assert.ok(document.querySelector("[data-me-rename]") === null, "the edit ended"));
-		assert.ok(document.querySelector("[data-me]") !== null, "the modal route stays");
-		await waitFor(() => assert.ok(document.querySelector("[data-me][data-nested-dialog-open]") === null));
-		await page.user.keyboard("{Escape}");
-		await waitFor(() => assert.ok(document.querySelector("[data-me]") === null, "then the modal route closes"));
+		renamed = (name) => {
+			page.behavior.setPiPeople([annaRow(name, false)]);
+			return null;
+		};
+		const field = await nameField();
+		await page.user.clear(field);
+		await page.user.type(field, "  Anna Maria ");
+		assert.deepEqual(renames(), [], "nothing sent while typing");
+		await page.user.tab();
+		await waitFor(() => assert.deepEqual(renames(), ["Anna Maria"], "sent as it was left, trimmed"));
+		await waitFor(() => assert.equal(field.value, "Anna Maria", "the name saved"));
+		await page.user.click(field);
+		await page.user.tab();
+		assert.deepEqual(renames(), ["Anna Maria"], "left again unchanged: nothing more");
 	});
 
-	// Review round 2 (B): one Preferences section, rows by group.
+	it("saves nothing for a name unchanged or empty, the field showing the name again", async () => {
+		const page = await opened(at("profile"));
+		const field = await nameField();
+		await page.user.clear(field);
+		await page.user.type(field, "Anna");
+		await page.user.tab();
+		await page.user.clear(field);
+		await page.user.tab();
+		await waitFor(() => assert.equal(field.value, "Anna", "the name again"));
+		assert.deepEqual(renames(), [], "nothing sent");
+	});
+
+	it("says a refusal under the field and keeps what was typed; typing again takes the refusal away", async () => {
+		const page = await opened(at("profile"));
+		renamed = () => {
+			throw new Error("That name is taken.");
+		};
+		const field = await nameField();
+		await page.user.clear(field);
+		await page.user.type(field, "Bo");
+		await page.user.tab();
+		const row = field.closest("[data-me-name]")!;
+		await waitFor(() =>
+			assert.equal(row.querySelector("[data-error-line]")?.textContent, "That didn't work: That name is taken."),
+		);
+		assert.equal(field.value, "Bo", "what was typed kept");
+		assert.equal(field.getAttribute("aria-invalid"), "true");
+		await page.user.click(field);
+		await page.user.tab();
+		assert.deepEqual(renames(), ["Bo"], "the refused name not sent again as it stands");
+		await page.user.type(field, "b");
+		await waitFor(() => assert.ok(row.querySelector("[data-error-line]") === null, "the refusal gone"));
+		assert.equal(field.getAttribute("aria-invalid"), "false");
+	});
+
+	it("takes back an edit on Escape and stops there; the next Escape closes the modal route", async () => {
+		const page = await opened(at("profile"));
+		const field = await nameField();
+		await page.user.clear(field);
+		await page.user.type(field, "Bo");
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(field.value, "Anna", "the edit taken back"));
+		assert.ok(document.querySelector("[data-me]") !== null, "the modal route stays");
+		assert.ok(document.activeElement === field, "the field keeps the focus");
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.ok(document.querySelector("[data-me]") === null, "then the modal route closes"));
+		assert.deepEqual(renames(), [], "nothing sent");
+	});
+});
+
+describe("the preferences in the person's own modal route", () => {
 	it("lists every preference's row under its group's heading, a group shared by its text, one of none last", async () => {
 		await opened(at("preferences"));
-		await present("[data-probe-row='Sound']");
+		await present('[data-preference="x-me-probe.sound"] [data-probe-control]');
 		assert.deepEqual(
 			[...document.querySelectorAll<HTMLElement>("[data-preference-group]")].map((group) => [
 				group.dataset.preferenceGroup,
-				[...group.querySelectorAll("[data-preference-choice], [data-probe-row]")].map(
-					(row) => row.getAttribute("data-preference-choice") ?? row.getAttribute("data-probe-row"),
-				),
+				[...group.querySelectorAll<HTMLElement>("[data-preference]")].map((row) => row.dataset.preference),
 			]),
 			[
-				["Appearance", ["pi.chrome.theme", "Reduce motion"]],
+				["Appearance", ["pi.chrome.theme", "x-me-probe.motion"]],
 				["Language and region", ["pi.chrome.language"]],
-				["", ["Sound"]],
+				["", ["x-me-probe.sound"]],
 			],
 		);
 		assert.deepEqual(texts("[data-preference-group] h3"), ["Appearance", "Language and region"]);
 		assert.equal(
-			document.querySelector("[data-probe-row='Reduce motion']")?.textContent,
+			document.querySelector('[data-preference="x-me-probe.motion"]')?.textContent,
 			"Reduce motionFewer moving partsOff",
 		);
-		assert.equal(document.querySelector("[data-preference-choice='pi.chrome.theme']")?.textContent, "ThemeSystem");
+		assert.equal(document.querySelector('[data-preference="pi.chrome.theme"]')?.textContent, "ThemeSystem");
 	});
 
+	it("names each control by its row: its title, and its line where it has one", async () => {
+		await opened(at("preferences"));
+		const motion = await present('[data-preference="x-me-probe.motion"] [data-probe-control]');
+		const named = (control: Element, attribute: string) =>
+			document.getElementById(String(control.getAttribute(attribute)))?.textContent;
+		assert.equal(named(motion, "aria-labelledby"), "Reduce motion");
+		assert.equal(named(motion, "aria-describedby"), "Fewer moving parts");
+		const theme = await present('[data-preference-choice="pi.chrome.theme"]');
+		assert.equal(named(theme, "aria-labelledby"), "Theme", "the chrome's choice named so too");
+		assert.ok(!theme.hasAttribute("aria-describedby"), "a row with no line describes nothing");
+	});
+
+	it("saves a choice picked from its list", async () => {
+		const page = await opened(at("preferences"));
+		const theme = await present('[data-preference-choice="pi.chrome.theme"]');
+		await page.user.click(theme);
+		await page.user.click(await present('[data-preference-options][data-open] [data-preference-option="dark"]'));
+		await waitFor(() =>
+			assert.deepEqual(
+				page.log.calls.flatMap(({ method, args }) =>
+					method === "set" ? [(args as { readonly value: unknown }).value] : [],
+				),
+				["dark"],
+			),
+		);
+		await waitFor(() => assert.equal(theme.textContent, "Dark", "the pick shown"));
+	});
+});
+
+describe("the person's own modal route's sign-ins, Sign out and close on a desktop", () => {
 	// Astra, ERNDL-1271 round 1: a second click while the first is on its way.
 	it("sends one sign-out for two clicks at the navigation's foot, and shows its failure", async () => {
 		await opened(at());
 		await signsOutOnce(await present("[data-me-sign-out]"));
 	});
 
-	it("sends one sign-out for two clicks in this browser's sheet, neutral there too, and shows its failure", async () => {
+	it("asks before signing this browser out, in its row, and sends one sign-out for two clicks, its failure in it", async () => {
 		await opened(at("sign-ins"));
-		await page!.user.click(await present("[data-this-browser]"));
-		const signOut = await present("[data-sign-in-out]");
-		assert.equal(signOut.dataset.tone, "plain", "not in the danger colour");
-		await signsOutOnce(signOut);
+		const signOut = await signOutOf("s1");
+		assert.equal(signOut.getAttribute("aria-label"), "Sign out of this browser");
+		const question = await asks("s1");
+		assert.equal(question.querySelector("h2")?.textContent, "Sign out of this browser?");
+		assert.equal(question.querySelector("p")?.textContent, "This browser has to sign in again.");
+		await signsOutOnce(question.querySelector<HTMLElement>("[data-things-confirm-go]")!);
+		assert.ok(question.querySelector("[data-error-line]") !== null, "its failure said in the question");
 	});
 
 	it("closes in place for a page that came with it, the page under it kept", async () => {
@@ -342,6 +602,119 @@ describe("the person's own modal route on a desktop", () => {
 		await page.user.click(await present("[data-me-close]"));
 		await waitFor(() => assert.ok(document.querySelector("[data-me]") === null, "closed"));
 		assert.deepEqual(page.log.moves.slice(before), [{ kind: "replace", to: "/" }]);
+	});
+});
+
+describe("the person's own sign-ins in their modal route", () => {
+	it("lists this browser first under its heading, then the others in the server's order, each one's facts in its row", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI, UNNAMED]);
+		await opened(at("sign-ins"));
+		await present('[data-sign-in="s3"]');
+		assert.deepEqual(signInGroups(), [
+			["here", "This browser", ["s1"]],
+			["others", "Other sign-ins", ["s2", "s3"]],
+		]);
+		assert.deepEqual(texts("[data-sign-in] [data-sign-in-name]"), ["Chrome · Linux", "Safari · iPhone", "A browser"]);
+		const [here] = factsOf("s1");
+		assert.match(here ?? "", /^Signed in \S/, "this browser: how it signed in alone");
+		assert.ok(!here?.includes(" with "), "its provider gone: no title");
+		assert.equal(factsOf("s1").length, 1);
+		const [used, signedIn] = factsOf("s2");
+		assert.match(used ?? "", /^Last used \S/);
+		assert.match(signedIn ?? "", /^Signed in \S.* with Invite link$/);
+		assert.equal(factsOf("s3").length, 2);
+	});
+
+	it("opens no sheet from a row: its one control is Sign out, named for its sign-in", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI]);
+		const page = await opened(at("sign-ins"));
+		const row = await present('[data-sign-in="s2"]');
+		assert.deepEqual(
+			[...row.querySelectorAll("button, a, [tabindex]")].map((control) => control.getAttribute("aria-label")),
+			["Sign out Safari · iPhone"],
+		);
+		await page.user.click(row.querySelector<HTMLElement>("[data-sign-in-name]")!);
+		assert.ok(document.querySelector("[data-things-row-sheet], [data-sign-in-ask]") === null, "nothing opens");
+	});
+
+	it("asks in place with Cancel focused; Cancel signs out nothing, the focus back on Sign out", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI, UNNAMED]);
+		const page = await opened(at("sign-ins"));
+		const question = await asks("s2");
+		assert.equal(question.querySelector("h2")?.textContent, "Sign out Safari · iPhone?");
+		assert.match(question.querySelector("p")?.textContent ?? "", /^Last used \S.*\. It has to sign in again\.$/);
+		assert.equal(question.querySelector("[data-things-confirm-go]")?.textContent, "Sign out");
+		await waitFor(() =>
+			assert.ok(document.activeElement?.hasAttribute("data-things-confirm-cancel") === true, "Cancel focused"),
+		);
+		await page.user.click(question.querySelector<HTMLElement>("[data-things-confirm-cancel]")!);
+		await waitFor(() => assert.ok(document.querySelector("[data-sign-in-ask]") === null, "closed"));
+		await waitFor(() => assert.ok(focusedOn("s2"), "the focus back on its Sign out"));
+		assert.deepEqual(revokes(), []);
+		assert.deepEqual(signInGroups()[1]?.[2], ["s2", "s3"], "every row kept");
+	});
+
+	it("signs another out once: its row goes, the focus on the next row's Sign out, the page saying so", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI, UNNAMED]);
+		const page = await opened(at("sign-ins"));
+		const question = await asks("s2");
+		await page.user.click(question.querySelector<HTMLElement>("[data-things-confirm-go]")!);
+		await waitFor(() => assert.ok(document.querySelector('[data-sign-in="s2"]') === null, "its row gone"));
+		assert.deepEqual(revokes(), ["s2"], "revoked once, by its id");
+		await waitFor(() => assert.ok(focusedOn("s3"), "the next row's Sign out focused"));
+		await waitFor(() => assert.equal(announced(), "Signed out Safari · iPhone"));
+		assert.ok(document.querySelector("[data-sign-in-ask]") === null, "the question gone with it");
+	});
+
+	it("puts the focus on the section's heading once the last row is signed out, and says none is left", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI]);
+		const page = await opened(at("sign-ins"));
+		const question = await asks("s2");
+		await page.user.click(question.querySelector<HTMLElement>("[data-things-confirm-go]")!);
+		await waitFor(() => assert.ok(document.querySelector('[data-sign-in="s2"]') === null, "its row gone"));
+		await waitFor(() =>
+			assert.ok(
+				document.activeElement?.tagName === "H3" && document.activeElement.textContent === "Sign-ins",
+				"the section's heading focused",
+			),
+		);
+		assert.equal(
+			document.querySelector('[data-sign-in-group="others"]')?.textContent,
+			"Other sign-insNo other browser or device is signed in as you.",
+		);
+		await waitFor(() => assert.equal(announced(), "Signed out Safari · iPhone"));
+	});
+
+	it("keeps the row and says a refusal in the question, which stays open", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI]);
+		revoking = () => {
+			throw new Error("The server is busy.");
+		};
+		const page = await opened(at("sign-ins"));
+		const question = await asks("s2");
+		await page.user.click(question.querySelector<HTMLElement>("[data-things-confirm-go]")!);
+		await waitFor(() =>
+			assert.equal(question.querySelector("[data-error-line]")?.textContent, "The server is busy."),
+		);
+		assert.deepEqual(revokes(), ["s2"]);
+		assert.ok(question.isConnected, "the question open");
+		assert.ok(document.querySelector('[data-sign-in="s2"]') !== null, "the row kept");
+	});
+
+	it("signs another out in place on a phone too", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI, UNNAMED]);
+		const page = await opened(at("sign-ins"), PHONE);
+		const question = await asks("s3");
+		assert.equal(question.querySelector("h2")?.textContent, "Sign out A browser?");
+		await page.user.click(question.querySelector<HTMLElement>("[data-things-confirm-go]")!);
+		await waitFor(() => assert.ok(document.querySelector('[data-sign-in="s3"]') === null, "its row gone"));
+		assert.deepEqual(revokes(), ["s3"]);
+		await waitFor(() =>
+			assert.ok(
+				document.activeElement?.tagName === "H2" && document.activeElement.textContent === "Sign-ins",
+				"the section's heading focused",
+			),
+		);
 	});
 });
 
@@ -364,7 +737,6 @@ describe("the person's own modal route on a phone", () => {
 		]);
 	});
 
-	// Review round 2 (B): the bar as a sheet's: Back first, the title, the close button last on every page.
 	it("bars a section's page with Back, its title, then the close button; the rows' page with the close button", async () => {
 		await opened(at("sign-ins"), PHONE);
 		const bar = (await present("[data-me-back]")).parentElement!;
@@ -389,5 +761,27 @@ describe("the person's own modal route on a phone", () => {
 	it("offers Sign out below the sections' rows: one sign-out for two clicks, its failure said", async () => {
 		await opened(at(), PHONE);
 		await signsOutOnce(await present("[data-me-sign-out]"));
+	});
+});
+
+describe("the person's own modal route where the page's host keeps its sign-in", () => {
+	it("offers no Sign out at the navigation's foot on a desktop", async () => {
+		await opened(at(), DESKTOP, false, HOST_KEEPS);
+		await present("[data-me-section='profile']");
+		assert.ok(document.querySelector("[data-me-sign-out]") === null, "no Sign out");
+	});
+
+	it("offers no Sign out below the sections' rows on a phone", async () => {
+		await opened(at(), PHONE, false, HOST_KEEPS);
+		await present("[data-me-section='sign-ins']");
+		assert.ok(document.querySelector("[data-me-sign-out]") === null, "no Sign out");
+	});
+
+	it("offers no Sign out in this browser's row, the other rows' kept", async () => {
+		SIGN_IN_ROWS.set([OWN, SAFARI]);
+		await opened(at("sign-ins"), DESKTOP, false, HOST_KEEPS);
+		await signOutOf("s2");
+		await present("[data-this-browser]");
+		assert.ok(document.querySelector('[data-sign-in-out="s1"]') === null, "none for this browser");
 	});
 });
