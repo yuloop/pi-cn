@@ -47,6 +47,7 @@ import {
 } from "../src/files.ts";
 import { PLUGINS, WORKER } from "../src/install.ts";
 import { MAX_SOCKET_PATH_BYTES, shortLink, supervisorSocket } from "../src/local-socket.ts";
+import { NO_PLUGIN_POLICY } from "../src/plugin-policy.ts";
 import { SERVER_MODULE, type ServerEnd, startServer } from "../src/server.ts";
 import { ProbeAgents } from "./plugins/probe/contract.ts";
 
@@ -126,7 +127,7 @@ export const WITHOUT_SESSIONS = ["sessions", "coding", "search"] as const;
  * What a page with no built-in app leaves out: Home and the coding app (global apps: home draws the first in plugin
  * order where no default is set); with the coding app the plugins contributing to its registries (a contribution to a
  * registry no plugin serves is reported on the page), the plugins that read the environments plugin's machine
- * connections on the server (the backup, Files, the login import: an object of theirs held waits for that registry and
+ * connections on the server (the backup and Files: an object of theirs held waits for that registry and
  * is reported once it waited long), the SSH hosts, Radius machines and terminals, which contribute to its machine
  * registries, and Auth and the MCP servers (which contribute their flow to Auth).
  */
@@ -142,11 +143,17 @@ export const WITHOUT_APPS = [
 	"prompt",
 	"backup",
 	"files",
-	"login-import",
 	"radius",
 	"terminals",
 	"mcp",
 ] as const;
+
+/**
+ * The built-in folders the base can't run without (ERNDL-1842's derivation): sign-in authenticates every link, the
+ * chrome fills the page's root, things draws the base's page components, the host bridge uncovers the page in an app's
+ * window, control serves the owner's plugin state and apply, runner starts every session's worker.
+ */
+export const REQUIRED_BUILT_INS = ["sign-in", "chrome", "things", "host-bridge", "control", "runner"] as const;
 
 /** `testServer`'s `leaveOut` to keep only the built-in folders named, none for `onlyBuiltIns()`. */
 export function onlyBuiltIns(...keep: string[]): string[] {
@@ -436,7 +443,9 @@ export async function starting(
 			dirs: inOneDirectory(dataDir),
 			config,
 			home,
-			roots: [await builtInRoot(builtIn, options.leaveOut, context), { path: root, required: false }],
+			policy: NO_PLUGIN_POLICY,
+			// The Pi's own plugin root is `inOneDirectory`'s (`root`).
+			shipped: [await builtInRoot(builtIn, options.leaveOut, context)],
 			bases: options.bases === "installed" ? { kind: "installed" } : { kind: "recorded", bootstrap: SERVER_MODULE },
 			memo: MEMO,
 			...(FACET_CACHE === undefined ? {} : { facetCache: FACET_CACHE }),

@@ -9,6 +9,8 @@
 // the wait; the configured headers (the provider's, a model's over them) and `Authorization` when `authHeader`; a
 // stale revision refused; a key switched during the resolution resolved once more; an OAuth-only provider's key value
 // as plain key auth; a provider needing more than a key refused. A key value's row survives a restart with no secret.
+// A kept provider's row has no key; its entry applied drops a credential signed in for another route, fenced by the
+// file's generation.
 
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -25,11 +27,12 @@ import {
 	withCancel,
 } from "@earendil-works/p4/v1";
 import { flowOf } from "@earendil-works/p4/v1/auth";
-import { fauxProvider } from "@earendil-works/p4/v1/worker";
+import { fauxProvider, mergeHeaders } from "@earendil-works/p4/v1/worker";
 import { eventually } from "../../../test/until.ts";
 import type { ProviderId } from "../contract.ts";
 import { serveBuiltInKind } from "../model-provider.ts";
 import { ModelProviderStore, ProviderVariables } from "../own.server.ts";
+import { REQUEST_BUDGET_MS } from "../own.ts";
 import { VARIABLES_FOLLOWER } from "../provider-variables.ts";
 import { own } from "./own-ids.ts";
 import {
@@ -155,8 +158,11 @@ const rowOf = async (provider: ProviderId) => (await store.rows.one.page({ provi
 const revisionOf = async (provider: ProviderId) =>
 	(await store.configs.one.page({ provider }, 1, context)).items[0]?.revision ?? own.revision("");
 
+/** The auth a request of `provider` from its configuration now gets (its own catalog's fetch's). */
+const authOf = async (provider: ProviderId) => (await store.catalogAuth({ provider }, context)).auth;
+
 /** The API key a request of `provider` gets now. */
-const keyOf = async (provider: ProviderId) => (await store.authorize({ provider }, context)).auth.apiKey;
+const keyOf = async (provider: ProviderId) => (await authOf(provider)).auth.apiKey;
 
 /** Whether `error` is the providers plugin's refusal `code`. */
 const coded = (code: string) => (error: { readonly code?: unknown }) => error.code === `pi.providers.${code}`;
@@ -262,13 +268,52 @@ describe("a configuration write", () => {
 	});
 });
 
+describe("a kept provider", () => {
+	it("is made with a row of no key, and a make tried again finds it", async () => {
+		const provider = await s.thing();
+		const providerType = own.providerType("test-key");
+		await store.createKept({ provider, providerType }, context);
+		await store.createKept({ provider, providerType }, context);
+		const row = await rowOf(provider);
+		assert.equal(row?.keyFrom, "none");
+		assert.equal(row?.status, "signInAgain");
+		assert.equal(row?.signedFor, undefined);
+	});
+
+	it("drops a stored credential signed in for another route than its entry's, fenced by the file's generation", async () => {
+		const provider = await login();
+		const token = storedProvider(s.w, provider)?.token;
+		const proxy = { baseUrl: "https://proxy.example/v1", models: [] };
+		// The stand-in reader's one generation is 1: a later one is not the current state.
+		await assert.rejects(
+			store.settleKept({ provider, generation: 2, route: proxy }, context),
+			(error: { readonly message?: string }) => error.message?.includes("changed since") === true,
+		);
+		assert.equal((await rowOf(provider))?.keyFrom, "secret", "a stale generation writes nothing");
+		await store.settleKept({ provider, generation: 1, route: { models: [] } }, context);
+		assert.equal((await rowOf(provider))?.keyFrom, "secret", "the route it was signed in for: kept");
+		assert.equal(await keyOf(provider), "sk-a");
+		await store.settleKept({ provider, generation: 1, route: proxy }, context);
+		const row = await rowOf(provider);
+		assert.equal(row?.keyFrom, "none");
+		assert.equal(row?.method, "api_key");
+		assert.equal(storedProvider(s.w, provider)?.token, "");
+		assert.equal(
+			s.w.rows("secrets").some((one) => one.thing === provider && one.token === token),
+			false,
+			"its secret is gone",
+		);
+	});
+});
+
 describe("a sign-in", () => {
 	it("again needs the default route; one at the configuration's revision is for its route", async () => {
 		const provider = await login();
 		await store.setConnection({ provider, owner: false, patch: { baseUrl: "https://proxy.example/v1" } }, context);
+		// Its own refusal: no race, the route is a configured one.
 		await assert.rejects(
 			store.replace(await signInOf(provider, { type: "api_key", key: "sk-b" }), context),
-			coded("changed-meanwhile"),
+			coded("sign-in-at"),
 		);
 		await assert.rejects(
 			store.signInAt(
@@ -361,7 +406,7 @@ describe("a request", () => {
 		assert.equal(await problemOf(provider), undefined);
 		await followed("HDR2");
 		await shell.set("HDR2", "h");
-		assert.deepEqual((await store.authorize({ provider }, context)).auth.headers, { "X-Token": "h" });
+		assert.deepEqual((await authOf(provider)).auth.headers, { "X-Token": "h" });
 	});
 
 	it("refuses while the login shell's variables can't be read", async () => {
@@ -411,7 +456,7 @@ describe("a request", () => {
 		);
 		const config = await store.setConnection({ provider, owner: false, patch: { authHeader: true } }, context);
 		assert.equal(await keyOf(provider), "sk-a", "authHeader is no route: the key stays");
-		assert.deepEqual((await store.authorize({ provider }, context)).auth.headers, {
+		assert.deepEqual((await authOf(provider)).auth.headers, {
 			"X-Plain": "p",
 			Authorization: "Bearer sk-a",
 		});
@@ -453,7 +498,7 @@ describe("a request", () => {
 	it("gives an OAuth-only provider's key value as plain key auth, and refuses a provider needing more than a key", async () => {
 		const oauth = await login({ type: "oauth", access: "a", refresh: "r", expires: Date.now() + 3_600_000 }, "oauth");
 		await setKeyValue(oauth, "!echo sk-oauth-key");
-		assert.deepEqual(await store.authorize({ provider: oauth }, context), {
+		assert.deepEqual(await authOf(oauth), {
 			auth: { apiKey: "sk-oauth-key" },
 			source: "configured key",
 		});
@@ -476,5 +521,179 @@ describe("a key value's row", () => {
 			false,
 		);
 		assert.equal(await keyOf(provider), "sk-command");
+	});
+});
+
+describe("a request that names no model (a version 4 holder's)", () => {
+	// A reviewer's reproduction: a configuration landing while its key resolved still handed out the new key.
+	it("is refused needs-model when a configuration lands while its key resolves", async (t) => {
+		const maker = await s.person("Ana");
+		const session = await s.workspace("S");
+		const provider = await s.make(maker, session, KINDS.key.Kind);
+		const start = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const method = KINDS.key.provider.auth.apiKey!;
+		const original = method.resolve!;
+		t.mock.method(method, "resolve", async (args: Parameters<typeof original>[0]) => {
+			start.resolve();
+			await finish.promise;
+			return original(args);
+		});
+		await s.host.root(
+			async (ctx) => {
+				const ref = await ctx.get(KINDS.key.Kind.contract, { workspace: session, thing: provider });
+				const pending = ref.authorize!({}, ctx);
+				try {
+					await start.promise;
+					await setKeyValue(provider, "!echo test-new");
+				} finally {
+					finish.resolve();
+				}
+				await assert.rejects(pending, coded("needs-model"));
+				await assert.rejects(
+					ref.authorize!({ model: own.model("small") }, ctx),
+					(error: { readonly code?: unknown }) => error.code === "invalid",
+				);
+			},
+			context,
+			{ principal: { kind: "worker", session } },
+		);
+	});
+});
+
+describe("a carried login's place", () => {
+	// A reviewer's reproduction: an owner's key value has no secret token, and read as an unusable login.
+	it("is never a provider whose key is an owner's value", async () => {
+		const provider = await login();
+		await setKeyValue(provider, "!echo test-owner");
+		const credential = { type: "api_key", key: "test-carried" };
+		const place = await store.placeOf(
+			{ providerType: own.providerType("test-key"), credential, among: [provider] },
+			context,
+		);
+		assert.equal(place.kind, "none");
+	});
+});
+
+describe("a request's budget", () => {
+	// A reviewer's reproduction: a stored credential's resolution waited past the budget and kept the provider's turn.
+	it("ends the wait for a stored credential's auth at its end, freeing the turn", async (t) => {
+		const provider = await login();
+		const start = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const method = KINDS.key.provider.auth.apiKey!;
+		const original = method.resolve!;
+		t.mock.method(method, "resolve", async (args: Parameters<typeof original>[0]) => {
+			start.resolve();
+			await finish.promise;
+			return original(args);
+		});
+		const real = AbortSignal.timeout.bind(AbortSignal);
+		const end = new AbortController();
+		t.mock.method(AbortSignal, "timeout", (ms: number) => (ms === REQUEST_BUDGET_MS ? end.signal : real(ms)));
+		let settled = false;
+		const pending = keyOf(provider).catch(() => {
+			settled = true;
+		});
+		try {
+			await start.promise;
+			end.abort();
+			await eventually(
+				async () => settled,
+				(done) => done,
+			);
+			// The turn is free: the next request resolves while the first one's resolver is still paused.
+			t.mock.restoreAll();
+			assert.equal(await keyOf(provider), "sk-a");
+		} finally {
+			finish.resolve();
+			await pending;
+		}
+	});
+});
+
+describe("a request's configured headers", () => {
+	// A reviewer's reproduction: a lower-case name of an earlier layer kept its place over the Bearer header.
+	it("are merged case-insensitively at each layer: the Bearer header wins over any case of Authorization", async () => {
+		const provider = await login();
+		await store.setHeader({ provider, owner: true, name: "Authorization", value: "provider" }, context);
+		await store.setOverride(
+			{ provider, owner: true, model: own.model("small"), patch: { headers: { authorization: "model" } } },
+			context,
+		);
+		const config = await store.setConnection({ provider, owner: true, patch: { authHeader: true } }, context);
+		const auth = await store.request({ provider, model: own.model("small"), revision: config.revision }, context);
+		assert.deepEqual(Object.values(mergeHeaders(undefined, auth.auth.headers) ?? {}), ["Bearer sk-a"]);
+		assert.deepEqual(auth.auth.headers, { Authorization: "Bearer sk-a" }, "one Authorization, the Bearer one");
+	});
+
+	it("take a model's override's over its definition's, as pi does, names in any case", async () => {
+		const provider = await login();
+		await store.setHeader({ provider, owner: true, name: "X-Ordinary", value: "p" }, context);
+		await store.setOverride(
+			{ provider, owner: true, model: own.model("small"), patch: { headers: { "x-ordinary": "o" } } },
+			context,
+		);
+		const config = await store.setModel(
+			{
+				provider,
+				owner: true,
+				model: own.model("small"),
+				definition: { id: "small", headers: { "X-Ordinary": "d" } },
+			},
+			context,
+		);
+		const answer = await store.request({ provider, model: own.model("small"), revision: config.revision }, context);
+		assert.deepEqual(answer.auth.headers, { "x-ordinary": "o" });
+	});
+});
+
+describe("the review's smaller cases", () => {
+	// A reviewer's reproduction: the second of two pending names was never seen, so its withdrawal kept the wait.
+	it("ends a wait for two pending variables when both are withdrawn", async () => {
+		const provider = await login();
+		const vars = await s.host.get(ProviderVariables, {}, context);
+		shell.pause();
+		await setKeyValue(provider, "$ONE$TWO");
+		await followed("TWO");
+		const { context: cancelable, cancel } = withCancel(context);
+		let result: unknown;
+		const pending = vars.read({ names: ["ONE", "TWO"] }, cancelable).then(
+			(value) => {
+				result = value;
+			},
+			() => {},
+		);
+		try {
+			await store.remove({ provider }, context);
+			await eventually(
+				async () => shell.followed.get(VARIABLES_FOLLOWER) ?? [],
+				(names) => !names.includes("TWO"),
+			);
+			await eventually(
+				async () => result,
+				(now) => now !== undefined,
+			);
+			assert.deepEqual(result, { values: {}, missing: ["ONE", "TWO"], stopped: [] });
+		} finally {
+			cancel();
+			await pending;
+		}
+	});
+
+	// A reviewer's reproduction: `models: null` was read as no models and cleared the stored list.
+	it("refuses a replacement whose pieces aren't pi's entry, before it is converted", async () => {
+		const provider = await login();
+		await store.setModel({ provider, owner: true, model: own.model("mine"), definition: { id: "mine" } }, context);
+		await assert.rejects(
+			store.replaceConfig(
+				{ provider, owner: true, config: { models: null }, revision: await revisionOf(provider) },
+				context,
+			),
+		);
+		assert.deepEqual(
+			(await store.configs.one.page({ provider }, 1, context)).items[0]?.models.map(({ id }) => id),
+			["mine"],
+		);
 	});
 });

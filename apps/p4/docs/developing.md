@@ -5,8 +5,8 @@ its agent changes the code of the Pi it runs in. You say what you want; the agen
 live in seconds, a restart puts a base change live; you look at the result on the page and ask for the next change.
 
 ```text
-you ──► session (in the dev Pi, working in ~/pi) ──► edits apps/p4/plugins/notes/notes-view.tsx
-                                                 ──► apply: server, workers and pages reload the notes plugin
+you ──► session (in the dev Pi, working in ~/pi) ──► edits apps/p4/plugins/markdown-documents/document-view.tsx
+                                                 ──► apply: server, workers and pages reload the markdown-documents plugin
 you ◄── the page shows the change (tables kept; the session's run goes on)
 ```
 
@@ -43,6 +43,10 @@ fine). The one thing it makes is a missing owner plugin root, 0700, when the fol
 else that root counts as empty. A folder or file there others (or a group other than your private one) may write to
 is refused with the `chmod` that fixes it. The port a Pi picked is in its data folder (`port.json`); `pi.json`'s `port`
 declares one. A device policy that doesn't read refuses the start, and `p4 start` says the file and why.
+A plugin that gets in the way turns off without a restart: `p4 plugin off <name>` (`p4 plugin on` brings it back,
+`p4 plugin list` shows each one's state); an agent with Work on This device does the same from a script
+(`pi__control__plugins__switch({ plugins: [name], on: false })`, `pi__control__plugins__list({})`). When the server won't start because of one, list it in the Pi's `pi.json`
+(`~/.config/pi/server/<name>/pi.json`): `{ "plugins": { "off": ["acme.broken"] } }`, read at the next start.
 A plugin in a repository of its own, outside the checkout, follows [writing-plugins.md](writing-plugins.md): `p4 plugin
 new` writes it and adds it as a source of the Pi (planned), and against a checkout it depends on a local release
 (`npm run release:p4:local`, then `--p4 <release folder>`), never on the checkout's files. After a version bump, a pin

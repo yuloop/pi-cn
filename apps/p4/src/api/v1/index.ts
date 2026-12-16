@@ -630,6 +630,17 @@ export { Me, type MeValue } from "../../things/me.ts";
 export { messages as thingsMessages } from "../../things/messages.ts";
 export { MovePreview, MoveReport } from "../../things/moves.ts";
 export { Person, PersonGroup } from "../../things/person.ts";
+// What every signed-in person sees of the plugins: one plugin's manifest by name, the names of those off.
+export {
+	manifestFields,
+	OffPlugins,
+	PluginInfo,
+	PluginInfoRow,
+	PluginManifestFields,
+} from "../../things/plugin-info.ts";
+// The device policy's restrictions as owners read them (target §4, "Policy").
+export { PolicyReport, PolicyReportView } from "../../things/policy-report.ts";
+export { type RequestId, RequestInbox, RequestInboxPage, type RequestView } from "../../things/request-contract.ts";
 export type { Audience } from "../../things/rung-table.ts";
 export {
 	admin,
@@ -666,9 +677,19 @@ export {
 	type SummaryFieldRef,
 } from "../../things/summary.ts";
 export { TARGET_NAMES_CHUNK, TargetNames, TargetThing, TargetWorkspace } from "../../things/target-names.ts";
+export { type AnchorRange, TextAnchor, TextQuote } from "../../things/text-anchor.ts";
 // A thing named by key in a config file (`{ "thing": "<kind>:<key>" }`), read once where it is applied.
 export { type NamedThing, namedThing, ThingByKey } from "../../things/thing-by-key.ts";
 export { ThingPlace } from "../../things/thing-place.ts";
+export {
+	type SetTextOptions,
+	type TextMembers,
+	TextReplacement,
+	type TextWritten,
+	type ThingText,
+	type ThingTextAt,
+	type ThingTextOptions,
+} from "../../things/thing-text.ts";
 export type { ThingValue, ThingValueAt, ThingValueOptions } from "../../things/thing-value.ts";
 export { NAME_MAX, Pi, Workspace, type WorkspaceKind } from "../../things/workspace.ts";
 export { agentKind, agentTool, kindOfAgent, toolOfAgent } from "./shared/agent-names.ts";
@@ -769,20 +790,33 @@ export {
 export {
 	AppliedHost,
 	ApplyRecord,
+	ApplyScope,
 	Artifact,
 	BaseComparison,
+	Blocker,
+	ChangeAnswer,
 	FailedPlugin,
 	HostFailures,
 	PluginMarks,
+	PluginOnOff,
 	PluginRow,
 	PluginSourceKey,
+	PluginSwitch,
+	PluginsPolicy,
+	PluginVerdict,
 	ProblemRow,
+	RequiredWhy,
 	Rollout,
 	RunningHost,
 	ServerBase,
+	ShadowedBy,
 	SOURCE_TEXT_MAX,
 	SourceLayer,
 	SourceOutcome,
+	SourceOutcomeEntry,
+	SwitchLock,
+	SwitchRefusal,
+	SwitchRequest,
 	shownVersion,
 	UpdateCheck,
 } from "./shared/plugin-state.ts";

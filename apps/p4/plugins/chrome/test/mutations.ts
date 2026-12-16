@@ -1275,7 +1275,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1186 the restore: the main area's children watched for their sizes",
 		file: `${C}/restore.ts`,
-		find: "\tfor (const child of element.children) sizes.observe(child);\n",
+		find: "\tfor (const child of element.children) watch(child);\n",
 		replace: "",
 		tests: [`${C}/test/restore.test.ts`],
 		fails: "reached as the view grew",
@@ -1283,10 +1283,18 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1186 the restore: a child put in the main area watched for its size",
 		file: `${C}/restore.ts`,
-		find: "for (const node of record.addedNodes) if (node instanceof Element) sizes.observe(node);",
+		find: "for (const node of record.addedNodes) if (node instanceof Element) watch(node);",
 		replace: "for (const node of record.addedNodes) if (node instanceof Element) void node;",
 		tests: [`${C}/test/restore.test.ts`],
 		fails: "the child put in place watched as it grew",
+	},
+	{
+		rule: "the restore watches a view that appears inside a boxless scope",
+		file: `${C}/restore.ts`,
+		find: "if (!parents.has(record.target)) continue;",
+		replace: "if (record.target !== element) continue;",
+		tests: [`${C}/test/restore.test.ts`],
+		fails: "the new view's size watched",
 	},
 	{
 		rule: "ERNDL-1186 the restore: the content's reach the largest so far",
@@ -1715,8 +1723,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the Plugins page offers Restart only where a supervisor runs the server (in a browser)",
 		file: `${C}/plugins-page.tsx`,
-		find: "{marks.base.length === 0 || supervised !== true ? null : (",
-		replace: "{marks.base.length === 0 ? null : (",
+		find: 'supervised === true && change.kind !== "invalid" ? (ctx) => held.plain.restart({}, ctx) : undefined',
+		replace: 'change.kind !== "invalid" ? (ctx) => held.plain.restart({}, ctx) : undefined',
 		tests: [`${C}/test/plugins-restart.test.ts`],
 		fails: "no Restart without a supervisor",
 	},
@@ -1729,12 +1737,12 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "data-things-rename-start",
 	},
 	{
-		rule: "the Plugins page finds a plugin's title by its folder (page audit M3)",
-		file: "plugins/chrome/plugins-page.tsx",
-		find: "titles?.byPath.get(row.plugin)",
-		replace: "titles?.byName.get(row.plugin as never)",
+		rule: "the Plugins page translates only a plugin holding its name: a refused copy reads its own English",
+		file: "plugins/chrome/plugin-view.tsx",
+		find: "return holdsName(row) ? words(manifest) : manifest;",
+		replace: "return words(manifest);",
 		tests: ["plugins/chrome/test/plugins-page.test.tsx"],
-		fails: "team/notes titled by its pluginTitle",
+		fails: "polls titled Polls copy",
 	},
 ];
 

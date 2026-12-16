@@ -16,7 +16,7 @@ import {
 	declaredFile,
 	type Refined,
 } from "./config-file.ts";
-import { type ConfigDisplay, segmentsOf, shownValue } from "./display.ts";
+import { type ConfigDisplay, segmentsOf, shownPointer, shownValue } from "./display.ts";
 import { codeOf } from "./walk.ts";
 
 /** A device policy matcher in the file's shape: an address prefix, or a program with its arguments and folder. */
@@ -28,28 +28,27 @@ export const FileMatcher = union([
 /** A device policy matcher (see the schema); its meaning checked by `adminProblems` on every observation. */
 export type FileMatcher = Static<typeof FileMatcher>;
 
-/** The Pi's own plugin fields: sources to install, plugins turned off and on, update checks. */
-export const PiPluginsSection = obj(
-	{
-		sources: opt(arr(str())),
-		off: opt(arr(str())),
-		on: opt(arr(str())),
-		updateChecks: opt(bool()),
-	},
-	{ open: true },
-);
+/**
+ * The Pi's own `pi.json`: its port, its plugins section (sources to install, plugins turned off and on, update checks)
+ * and its kinds' values and locks; `open`: each object takes undeclared keys too.
+ */
+function piConfigOf(open: boolean) {
+	const plugins = obj(
+		{ sources: opt(arr(str())), off: opt(arr(str())), on: opt(arr(str())), updateChecks: opt(bool()) },
+		{ open },
+	);
+	const kind = obj({ value: opt(map(unknown())), lock: opt(bool()) }, { open });
+	return obj({ port: opt(int({ min: 1, max: 65535 })), plugins: opt(plugins), kinds: opt(map(kind)) }, { open });
+}
 
-const PiKindEntry = obj({ value: opt(map(unknown())), lock: opt(bool()) }, { open: true });
+/**
+ * The Pi's own `pi.json` as the file may hold it: open, so an undeclared key (unknown, or one only device policy may
+ * set) is reported and dropped by the refinement (`piKeys`), the rest still applying.
+ */
+export const PiConfig = piConfigOf(true);
 
-/** The Pi's own `pi.json`: its port, its plugins section and its kinds' values and locks. */
-export const PiConfig = obj(
-	{
-		port: opt(int({ min: 1, max: 65535 })),
-		plugins: opt(PiPluginsSection),
-		kinds: opt(map(PiKindEntry)),
-	},
-	{ open: true },
-);
+/** The Pi's own `pi.json` as its refinement leaves it, every object closed: what a report shows of the Pi's layer. */
+const RefinedPiConfig = piConfigOf(false);
 
 /** The Pi's own `pi.json` (see the schema). */
 export type PiConfig = Static<typeof PiConfig>;
@@ -81,6 +80,11 @@ const PI_DISPLAY: ConfigDisplay = {
 	"/plugins/off": "value",
 	"/plugins/updateChecks": "value",
 	"/plugins/sources": "present",
+	// The device policy's plugins section: names, a switch and patterns, no secret.
+	"/plugins/ownFolder": "value",
+	"/plugins/allowSources": "value",
+	"/plugins/required": "value",
+	"/plugins/deny": "value",
 	"/kinds/*/value": "present",
 	"/kinds/*/lock": "value",
 	"/kinds/*/make": "value",
@@ -88,8 +92,25 @@ const PI_DISPLAY: ConfigDisplay = {
 	"/kinds/*/deny": "present",
 };
 
+/**
+ * `pointer` into `pi.json` as an owner reads it (target §28, "What may be shown"): cut back to the deepest part the
+ * file's display shows; none (`""`, a whole file's problem) stays none.
+ */
+export function shownPiPointer(pointer: string): string {
+	return pointer === "" ? pointer : shownPointer(pointer, PI_DISPLAY);
+}
+
 /** The base's reporter of `pi.json`: the port, and keys the Pi's file may not set. */
 export const PI_CONFIG_REPORTER = "pi.config";
+
+/** The base's plugin sources' reporter of `pi.json`: `/plugins/sources/<i>` and `/plugins/updateChecks`. */
+export const SOURCES_REPORTER = "pi.plugin-sources";
+
+/** The things store's reporter of `pi.json`: device policy's restrictions, `/kinds/<kind>/make`, `allow` and `deny`. */
+export const POLICY_REPORTER = "pi.things.policy";
+
+/** The reporter of the device policy's `/plugins/*` fields (`plugin-policy.ts`). */
+export const PLUGIN_POLICY_REPORTER = "pi.plugin-policy";
 
 /** Hints the device policy's unknown keys get, by pointer. */
 const ADMIN_HINTS: Readonly<Record<string, string>> = {
@@ -103,8 +124,17 @@ export const PiConfigFile: ConfigFileDef<PiConfig, AdminPiConfig> = declaredFile
 	format: "jsonc",
 	schema: PiConfig,
 	adminSchema: AdminPiConfig,
+	shown: [RefinedPiConfig, AdminPiConfig],
 	display: PI_DISPLAY,
-	reporters: [PI_CONFIG_REPORTER],
+	reporters: [
+		{ id: PI_CONFIG_REPORTER, by: "base" },
+		// The plugin sources (`src/plugin-sources/`) and device policy's restrictions (the things store's install,
+		// `policy-store.ts`): a running server's.
+		{ id: SOURCES_REPORTER, by: "server" },
+		{ id: POLICY_REPORTER, by: "server" },
+		// The device policy's plugins section (`plugin-policy.ts`): a running server's, and the offline check's.
+		{ id: PLUGIN_POLICY_REPORTER, by: "base" },
+	],
 	refine: (layer, value, source, realpath) =>
 		layer === "admin" ? adminProblems(value, source, realpath) : Promise.resolve(piKeys(value)),
 	hints: ADMIN_HINTS,
@@ -306,9 +336,13 @@ const PARTS: Readonly<Record<string, (layer: ConfigEntryReport["layer"], segment
  * the schemas drop: what no other reporter's part holds.
  */
 export function reporterOwns(reporter: string, entry: ConfigEntryReport): boolean {
-	const segments = segmentsOf(entry.at);
-	if (reporter !== PI_CONFIG_REPORTER) return PARTS[reporter]?.(entry.layer, segments) ?? false;
-	return !Object.values(PARTS).some((owns) => owns(entry.layer, segments));
+	return ownsPointer(reporter, entry.layer, segmentsOf(entry.at));
+}
+
+/** Whether the pointer `segments` of `layer` (none: the effective value) lies in `reporter`'s part of `pi.json`. */
+export function ownsPointer(reporter: string, layer: ConfigEntryReport["layer"], segments: readonly string[]): boolean {
+	if (reporter !== PI_CONFIG_REPORTER) return PARTS[reporter]?.(layer, segments) ?? false;
+	return !Object.values(PARTS).some((owns) => owns(layer, segments));
 }
 
 /** A key as a JSON pointer segment. */

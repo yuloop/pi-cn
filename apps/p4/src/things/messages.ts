@@ -43,6 +43,7 @@ export const messages = thingsPlugin.messages({
 		ownersOnly: "Only an owner can do this.",
 		ownerNotRemoved: "Owners can't be removed here.",
 		personPluginManaged: "This person is managed by a plugin.",
+		personLocallyManaged: "This person is managed in Pi.",
 		machineOwnerStays: "This Pi's own owner stays an owner: the owner link signs in as them.",
 		fromAboveOnly: "Only inherited things can be disabled or enabled here.",
 		// Target §11: a workspace whose agents hold a role outside it stays Private until those rows are gone.
@@ -127,7 +128,42 @@ export const messages = thingsPlugin.messages({
 		policyBadMatcher: "Not a web address with a host: the kind isn't available.",
 		policyWorkspaceKind: "Workspace kinds can't be restricted.",
 		policyNotRestrictable: "This kind can't be restricted.",
+		// A seeded kind's values and lock from the files (`policy-values.ts`), value-free.
+		policyValueNotSeeded: "Values and locks are only for a kind Pi keeps one thing of.",
+		policyNoSuchField: "This kind has no such field.",
+		policyFieldInvalid: "Not a valid value for this field.",
+		policyNoLock: "This kind takes values, no lock.",
+		policyNeedsRuns: (field: string): string =>
+			`This kind can only be kept from being made: nothing to ${field === "deny" ? "deny" : "allow"}, so it isn't available.`,
+		policyKept: (by: string): string =>
+			by === "pi"
+				? "Kept by pi.json."
+				: by === "organization"
+					? "Kept by your organization's policy."
+					: "Kept by device policy.",
+		policyKeptInside: (by: string): string =>
+			by === "pi"
+				? "Something in it is kept by pi.json: move it out first."
+				: by === "organization"
+					? "Something in it is kept by your organization's policy: move it out first."
+					: "Something in it is kept by device policy: move it out first.",
 		// A rename refused (the title renamed in place, `thing-title.tsx`).
 		renameFailed: (why: string) => `That didn't work: ${why}`,
+		// A shared text's refusals (`thing-text.ts`).
+		textTooLong: "The text would be longer than it may be.",
+		// An agent's caret in a shared text (`TextEditor`): agents have no name of their own there.
+		textUnconfirmed: "Edits made while this page was away for long could not be confirmed and were not kept.",
+		textSplitsCharacter: "A replacement would split a character.",
+		textMoved: "The text was reorganised meanwhile: try again.",
+		textAgent: "Agent",
+		textNotFound: "A replacement's text is not in the text.",
+		textNotUnique: "A replacement's text is in the text more than once.",
 	},
 });
+
+/** The message key a refusal of the things layer carries (its `invalid`'s or `forbidden`'s details), if any. */
+export function refusalKey(error: unknown): unknown {
+	// Any thrown value: the layer's own refusals carry their message as their details (`invalid`'s third argument).
+	return (error as { readonly details?: { readonly message?: { readonly key?: unknown } } } | undefined)?.details
+		?.message?.key;
+}

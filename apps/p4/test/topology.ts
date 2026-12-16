@@ -168,7 +168,6 @@ export async function topology(context: Context, idleMs = 60_000, agents: Agents
 	const dirs = inOneDirectory(dataDir);
 	const { reader } = await openConfig(await configPlaces(dirs.config, NO_ADMIN), context);
 	const runtime: ServerRuntime = {
-		configDir: dirs.config,
 		config: reader,
 		dataDir,
 		stateDir: dirs.state,
@@ -183,6 +182,7 @@ export async function topology(context: Context, idleMs = 60_000, agents: Agents
 		worker: { entry: "", execArgv: [] },
 		workerIdleMs: idleMs,
 		workerScripts: async () => [],
+		excluded: () => [],
 		listening: () => undefined,
 		apply: () => Promise.reject(new Error("topology: no apply")),
 		// No apply and no runner here: its workers are hosts, which report nothing.

@@ -46,6 +46,7 @@ import {
 	type AppApi,
 	createPlugins,
 	type FacetCache,
+	type PluginsDiscovery,
 	type PluginsError,
 	type PluginsState,
 	type RolloutStep,
@@ -58,6 +59,7 @@ import {
 	epochOf,
 	type FailedPlugin,
 	type FolderPath,
+	type PluginName,
 	type PluginPath,
 	reportError,
 	Server,
@@ -97,6 +99,7 @@ import { BaseRecords, type Bases, INSTALLED_BASES } from "./base-code.ts";
 import { type ConfigCandidates, ConfigFiles, type ConfigFileToken } from "./config/config-file.ts";
 import type { OpenedConfig } from "./config/config-reader.ts";
 import { CurrentWorkers } from "./current-workers.ts";
+import { aboutExcluded, excludedNames } from "./excluded-names.ts";
 import {
 	checkPluginRoots,
 	type FailedStart,
@@ -105,6 +108,7 @@ import {
 	type PiDirs,
 	privateDirectory,
 	serverLog,
+	sourceDirs,
 	takeStaged,
 } from "./files.ts";
 import { CHECKOUT, PLUGIN_API, WEB_ENTRY } from "./install.ts";
@@ -113,9 +117,19 @@ import { SignInLinks } from "./links.ts";
 import { channelName, type ServerAnswer, type ServerStatus, serverSocket, takeSocket } from "./local-socket.ts";
 import { ObservedPlugins } from "./observed-plugins.ts";
 import { pagePluginsFacet } from "./page-plugins-server.ts";
+import { PluginChanges } from "./plugin-changes.ts";
 import { PluginFailures } from "./plugin-failures.ts";
+import type { PluginPolicy } from "./plugin-policy.ts";
+import { PluginsPolicyView } from "./plugin-policy-view.ts";
+import { PluginSelection, type SelectionSnapshot } from "./plugin-selection.ts";
+import { nodeNpm } from "./plugin-sources/commands.ts";
+import { sourcesInput } from "./plugin-sources/effective.ts";
+import { SourcesBase } from "./plugin-sources/plugin-sources.ts";
+import { fileSwitchesOf } from "./plugin-switches.ts";
+import { rootSetOf, type ShippedRoot } from "./root-set.ts";
 import { RouteRecovery } from "./route-recovery.ts";
-import { servePluginStateStore } from "./selection-store.ts";
+import { SelectionHook } from "./selection-hook.ts";
+import { PluginStateStore, readSelectionStore, servePluginStateStore } from "./selection-store.ts";
 import { startCheck } from "./start-check.ts";
 import thingsServerFacet from "./things/server.ts";
 
@@ -126,10 +140,22 @@ export type ServerOptions = {
 	/** This device's home folder, where a new session works unless it names another: `os.homedir()` unless given. */
 	readonly home?: string;
 	/**
-	 * The plugin roots: p4's built-in one first (`required`: a plugin of it failing fails the start; `installed` in a
-	 * release: listed once, never watched: the app says which roots are installed, Chord infers nothing).
+	 * The device policy over plugins, compiled once before the start (`pluginPolicyOf`): which plugin roots load, the
+	 * admin's sources and the gate on the owner's. It holds for the server's life; an edit of the device policy shows
+	 * what a restart would change (`ServerRuntime.plugins.policy`).
 	 */
-	readonly roots: readonly { readonly path: string; readonly required: boolean; readonly installed?: true }[];
+	readonly policy: PluginPolicy;
+	/**
+	 * p4's shipped plugin roots (its own, or a test's copy, kept links or `shipped` root): first, required (a plugin of
+	 * them failing fails the start), Pi's own (`"earendil"`). The rest of the root set (`root-set.ts`) is the device
+	 * policy's folders of repositories, the plugin sources' links, a test's own roots, then the owner's two roots
+	 * (`dirs.plugins`, the Pi's own then the family's, one stack: the Pi's own copy of a name shadows the shared one's).
+	 */
+	readonly shipped: readonly ShippedRoot[];
+	/** Whether the shipped roots are an installed release's: listed once, never watched (Chord infers nothing). */
+	readonly installed?: true;
+	/** A test server's own roots (`testServer({ plugins })`): required, the owner's. */
+	readonly tested?: readonly string[];
 	/**
 	 * What an apply compares of the bases (`base-code.ts`): a checkout's records, with `bootstrap` the server's start
 	 * script (`bin.ts` for `p4 server`, `SERVER_MODULE` for a server in a test's process); none in a release.
@@ -205,7 +231,9 @@ export type ServerError =
 	/** The last apply's record could not be read at the start (taken as none) or written after an apply. */
 	| { readonly kind: "apply_record"; readonly error: unknown }
 	/** An apply still in flight after another minute: what it waits on, since when. */
-	| { readonly kind: "apply_waiting"; readonly error: string };
+	| { readonly kind: "apply_waiting"; readonly error: string }
+	/** A plugin source's command failed (its output, for the log) or its copies' sweep left a copy for the next start. */
+	| { readonly kind: "sources"; readonly error: string };
 
 /** A running server. */
 export type RunningServer = {
@@ -220,11 +248,30 @@ export type RunningServer = {
 	close(context: Context): Promise<void>;
 };
 
+/**
+ * The packages the hosts give a plugin (p4's entry points, React, Elanor, ...), by package name: a plugin source naming
+ * one in its dependencies is refused (the host's copy is the one its code must use).
+ */
+const HOST_PACKAGES: ReadonlySet<string> = new Set([
+	"@earendil-works/p4",
+	...Object.values(KINDS).flatMap(({ hostPackages }) =>
+		hostPackages.map((name) =>
+			name
+				.split("/")
+				.slice(0, name.startsWith("@") ? 2 : 1)
+				.join("/"),
+		),
+	),
+]);
+
 /** How long a worker idles before it stops itself, by default. */
 export const IDLE_MS = 5 * 60_000;
 
 /** This module: the start script of a server in a test's process (`ServerOptions.bases`'s `bootstrap`). */
 export const SERVER_MODULE = import.meta.filename;
+
+/** No plugin excluded: before the plugins exist. */
+const NO_NAMES: ReadonlySet<PluginName> = new Set();
 
 /** Starts the server: resolves once its plugins are loaded and it listens; a failure closes what it opened. */
 export async function startServer(options: ServerOptions, context: Context): Promise<RunningServer> {
@@ -255,6 +302,10 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		throw new Error(`p4: another server runs on ${dataDir}${pipe}`);
 	}
 	const { socket } = taken;
+	// What the start does now, for the status (`p4 start` prints each new one): value-free, a step that may take long.
+	const startStep = (step: string): void => {
+		answering.status = { kind: "starting", step };
+	};
 	// The reader closes after the host whose objects follow it, right before the socket is released.
 	const closers: ((context: Context) => Promise<void> | void)[] = [() => socket.release(), () => reader.close()];
 	let closing: Promise<void> | undefined;
@@ -269,16 +320,62 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 	signedOutPageScripts.promise.catch(() => {});
 	try {
 		// Data staged to replace this Pi's (a restore's) is taken before anything opens it.
+		startStep("taking staged data");
 		await takeStaged(dataDir);
 		await privateDirectory(join(dataDir, "server"));
-		for (const { path } of options.roots) await madeRoot(path);
-		const store = await openPrivateStore(join(dataDir, "server", "store.sqlite"), context);
+		const { policy } = options;
+		const sourcesRoot = sourceDirs(dataDir).sources;
+		// Shipped, the device policy's folders, the sources' links, a test's own, the owner's (target §21); each plugin's
+		// source and origin by its root, in the sources root by its link as the list names it now. The owner's roots as
+		// the Pi names them: discovery follows a link's target at each listing, and so does the root set (`resolve`).
+		const rootSet = rootSetOf({
+			policy,
+			shipped: await Promise.all(
+				options.shipped.map(async (root) => ({ ...root, path: await realpath(root.path) })),
+			),
+			installed: options.installed === true,
+			tested: await Promise.all((options.tested ?? []).map((path) => realpath(path))),
+			ownRoots: dirs.plugins,
+			sourcesRoot,
+			links: () => sources.list,
+		});
+		const { roots } = rootSet;
+		// The owner's plugin roots the device policy lets load: made when missing, checked before each apply.
+		const ownRoots = roots.flatMap(({ path, stack }) => (stack === "owner" ? [path] : []));
+		for (const path of ownRoots) await madeRoot(path);
+		const storeFile = join(dataDir, "server", "store.sqlite");
+		// The plugin sources' links made to match the records before discovery (read below Chord: the store is closed).
+		const sources = new SourcesBase({
+			root: sourcesRoot,
+			copies: sourceDirs(dataDir).copies,
+			home,
+			version: options.version,
+			kinds: Object.keys(KINDS),
+			hostPackages: HOST_PACKAGES,
+			npm: nodeNpm(),
+			// The device policy's sources and its gate on the owner's.
+			policy: sourcesInput(policy),
+			config: reader,
+			// The other plugin roots' real paths, which no folder source may lie in or around; a root that isn't there (an
+			// owner's folder never made) holds nothing a folder source could overlap.
+			roots: await realPaths(roots.flatMap(({ path }) => (path === sourcesRoot ? [] : [path]))),
+			piFile: join(dirs.config, "pi.json"),
+			log: (line) => options.onError({ kind: "sources", error: line }),
+		});
+		startStep("preparing the plugin sources");
+		const stored = readSelectionStore(storeFile);
+		await sources.prepare(stored, options.config.boot, context);
+		startStep("opening the store");
+		const store = await openPrivateStore(storeFile, context);
 		closers.push((ctx) => store.close(ctx));
 		const listen = { host: "127.0.0.1", port: options.port };
 		// Chord retries a listen that failed; a start does not wait for a port: its first failure ends the start.
 		const unheard = Promise.withResolvers<never>();
 		unheard.promise.catch(() => {});
 		let starting = true;
+		// The plugins excluded on purpose, read at each report from the installed discovery (once the plugins exist): what
+		// other plugins contribute to their registries or wait for of their types is expected, never reported.
+		let excluded = (): ReadonlySet<PluginName> => NO_NAMES;
 		const host = createHost<P4Principal>({
 			address: Server(),
 			principal: SERVER,
@@ -290,6 +387,7 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 					unheard.reject(listenFailed(listen, error.failure.error.cause));
 					return;
 				}
+				if (aboutExcluded(error, excluded())) return;
 				options.onError({ kind: "host", error });
 				if (error.kind === "storage_failed") options.onStop({ kind: "failed", error: error.error });
 			},
@@ -338,10 +436,37 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		const records = await ApplyRecords.open(dataDir, (error) => options.onError({ kind: "apply_record", error }));
 		closers.push(() => records.written());
 		// Every call into the plugins component goes through this one, so `ControlPlugins` sees every discovery.
+		const selection = new PluginSelection(
+			roots.map(({ path, required, origin, layer, installed }) => ({
+				path,
+				required,
+				origin,
+				layer,
+				...(installed === undefined ? {} : { installed }),
+			})),
+			(plugin) => rootSet.originOf(plugin),
+			options.version,
+		);
+		// Which plugins load: judged at each discovery before Chord installs it. The switches as the start read them: the
+		// app's (the selection store), the Pi's pi.json, the device policy's deny.
+		// The root set follows the owner's roots' targets as discovery does: resolved again before each judgement.
+		const judged = {
+			judge: async (discovery: PluginsDiscovery, ctx: Context) => {
+				await rootSet.resolve(ctx);
+				return selection.judge(discovery, ctx);
+			},
+			adopt: (snapshot: SelectionSnapshot) => selection.adopt(snapshot),
+		};
+		const hook = new SelectionHook(judged, {
+			denied: policy.deny,
+			file: fileSwitchesOf(options.config.boot),
+			switches: stored.switches,
+		});
 		const plugins = new ObservedPlugins(
 			createPlugins(
 				{
-					roots: options.roots,
+					roots,
+					select: hook.select,
 					api: options.api ?? PLUGIN_API,
 					kinds: KINDS,
 					// Where the page surface serves the plugins' web assets (a `?url` import, a stylesheet's `url()`).
@@ -352,8 +477,10 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 				context,
 			),
 			failures,
+			hook,
 		);
 		closers.push(() => plugins.close());
+		excluded = () => new Set(excludedNames(plugins.rows().all));
 		// The server's own work after the start (the page's build, the bases' scans): it ends at the close.
 		const own = withCancel(withoutAbortSignal(context));
 		closers.push(() => own.cancel(new Error("p4: the server closed")));
@@ -438,8 +565,9 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 				failures,
 				prepare: async (ctx) => {
 					await reader.reconcile(ctx);
-					await checkPluginRoots(dirs.plugins);
+					await checkPluginRoots(ownRoots);
 				},
+				delivered: (delivery) => plugins.applied.delivered(delivery, Object.keys(KINDS), plugins.rolledNames()),
 				onWaiting: ({ on, since }) =>
 					options.onError({
 						kind: "apply_waiting",
@@ -449,9 +577,29 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			own.context,
 		);
 		answering.applying = applying;
+		// The changes of what runs, Apply among them, one at a time; their turns start once the plugins loaded.
+		const changes = new PluginChanges(own.context);
+		// What the device policy's files now would change at the next start, and their report for every generation.
+		const policyView = new PluginsPolicyView({
+			policy,
+			places: reader.adminPlaces,
+			// The home its start compiled the policy with: the labels of its folders the same.
+			home: options.home ?? homedir(),
+			config: reader,
+			listed: { has: (name: PluginName) => plugins.rows().byName(name) !== undefined },
+		});
+		closers.push(() => policyView.close());
+		// The sources' startup commit is the queue's first turn: it runs once the plugins loaded, before anything else.
+		changes.change(sources.startupChange(), own.context).catch((error: unknown) => {
+			// The server closed during the commit (or as its answer came): it is cancelled, not failed.
+			if (own.context.abortSignal?.aborted === true) return;
+			options.onError({
+				kind: "sources",
+				error: `the startup commit failed: ${error instanceof Error ? error.message : String(error)}`,
+			});
+		});
 		let listening: ListenAddress | undefined;
 		const runtime: ServerRuntime = {
-			configDir: dirs.config,
 			config: reader,
 			dataDir,
 			stateDir: dirs.state,
@@ -464,15 +612,26 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			sessions: recovery.handle,
 			worker: options.worker,
 			workerIdleMs: options.workerIdleMs ?? IDLE_MS,
-			workerScripts: async (ctx) => plugins.current("worker") ?? (await plugins.scripts("worker", ctx)),
+			// Through the observed `scripts` until the workers' baseline is recorded: a first set whose requester went
+			// before it was recorded (Chord finishes it in its own context) is recorded by the next take.
+			workerScripts: async (ctx) =>
+				(plugins.applied.has("worker") ? plugins.current("worker") : undefined) ??
+				(await plugins.scripts("worker", ctx)),
+			excluded: () => excludedNames(plugins.rows().all),
 			listening: () => listening,
-			apply: (ctx) => applying.apply(ctx),
+			apply: (ctx) => changes.apply(ctx),
 			plugins: {
 				marks: plugins.marks,
 				discovery: plugins.discoveryRows.attach,
+				rows: () => plugins.rows(),
+				applied: plugins.applied.followed.attach,
 				failures: failures.followed.attach,
 				lastApply: records.followed.attach,
+				owed: changes.owed.attach,
+				policy: policyView.attach,
 				recordBases: () => bases.record(),
+				change: changes.change.bind(changes),
+				sources,
 			},
 			workerReported: (session, report) => failures.worker(session, report),
 			currentWorker: (session) => current.of(session),
@@ -480,7 +639,13 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			supervised: options.supervised,
 			stop: () => options.onStop({ kind: "stopped" }),
 			restart: () => options.onStop({ kind: "restart" }),
-			startCheck: (ctx) => startCheck(CHECKOUT, ctx),
+			// The device policy's file as it is now first: a start it would refuse is no restart, whatever the checkout.
+			startCheck: (ctx) => {
+				const { change } = policyView.value;
+				return change.kind === "invalid"
+					? Promise.resolve({ kind: "policy", problems: change.problems })
+					: startCheck(CHECKOUT, ctx);
+			},
 			failedStarts: options.failedStarts,
 			log: serverLog(dirs.state),
 			closeLinks: (signIn) => signInLinks.close(signIn),
@@ -498,15 +663,54 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			{ name: "pi.signed-in", facet: SIGNED_IN },
 			...(options.facets ?? []),
 		];
+		startStep("building and reading the plugins");
+		// The server's set is built and its discovery judged before anything loads: every host-lifetime object reads the
+		// judged rows from its activation on. A first judgement that failed fails the start ("p4: the plugins could not be
+		// read: …").
+		await plugins.scripts("server", context);
+		startStep("loading the plugins");
 		const loaded = await plugins.load(host, { kind: "server", core, modules: SERVER_MODULES }, context);
+		await sources.bind(
+			{
+				store: await host.get(PluginStateStore, {}, context),
+				change: changes.change.bind(changes),
+				// Every folder discovery found owns its path, whether it loads or not: chosen, excluded and shadowed alike.
+				plugins: () => {
+					const { plugins: chosen, excluded, shadowed } = plugins.discovery;
+					return [...chosen, ...excluded.map(({ plugin }) => plugin), ...shadowed.map(({ plugin }) => plugin)];
+				},
+				candidates: () => plugins.snapshot.verdicts.map(({ candidate }) => candidate),
+				marks: plugins.marks,
+				rows: () => plugins.rows(),
+			},
+			context,
+		);
+		changes.bind({
+			applying,
+			applied: plugins.applied,
+			rows: () => plugins.rows(),
+			selection: hook,
+			// The store held for the write alone (a root scope): no reference outlives the turn.
+			write: async (switches, ctx) => {
+				await host.root(
+					async (scope) => (await scope.get(PluginStateStore, {})).switch({ switches: [...switches] }, scope),
+					ctx,
+				);
+			},
+		});
 		for (const failed of loaded.failed) options.onError({ kind: "plugin_failed", error: failed });
 		failures.serverStarted(loaded);
 		reader.declarations(await host.registry(ConfigFiles, context), own.context);
+		await policyView.start(own.context);
+		// Each installed discovery reports the device policy again: a denied name may match a plugin now, or no more.
+		const discovered = plugins.discoveryRows.attachNow({ advance: () => policyView.discovered(), end: () => {} });
+		closers.push(() => discovered.detach());
 		linkOpened = await host.registry(LinkOpened, context);
 		const signedOut = await host.registry(SignedOutPageScripts, context);
 		// Its registries read now: a status while the host closes (which refuses reads) still names the workers.
 		await used.now(context);
 		answering.runner = used;
+		startStep("listening");
 		listening = await Promise.race([http.listening(context), unheard.promise]);
 		await options.keepPort?.(listening.port);
 		reader.listening(listening.port);
@@ -550,11 +754,19 @@ async function homeFolder(path: string): Promise<FolderPath> {
 	return home.value;
 }
 
+/** A start that failed to listen: its port in use, or the listen refused. */
+export class ListenFailed extends Error {
+	constructor(message: string, options: { readonly cause: unknown }) {
+		super(message, options);
+		this.name = "ListenFailed";
+	}
+}
+
 /** The error of a listen on `address` that failed with `cause`: `EADDRINUSE` names the port. */
-function listenFailed(address: ListenAddress, cause: unknown): Error {
+function listenFailed(address: ListenAddress, cause: unknown): ListenFailed {
 	const code = (cause as NodeJS.ErrnoException | undefined)?.code;
 	const why = code === "EADDRINUSE" ? "the port is in use" : cause instanceof Error ? cause.message : String(cause);
-	return new Error(`p4: cannot listen on ${address.host}:${address.port}: ${why}`, { cause });
+	return new ListenFailed(`cannot listen on ${address.host}:${address.port}: ${why}`, { cause });
 }
 
 /**
@@ -674,8 +886,8 @@ async function closeAll(closers: readonly ((context: Context) => Promise<void> |
  * plugin, which kills its own workers after their grace).
  */
 type Answering = {
-	status:
-		| { readonly kind: "starting" }
+	status: /** `step`: what the start does now, value-free (`startStep`), while that may take long. */
+		| { readonly kind: "starting"; readonly step?: string }
 		| {
 				readonly kind: "running";
 				readonly port: number;
@@ -701,7 +913,7 @@ async function answer(request: unknown, answering: Answering, context: Context):
 	const status = async (): Promise<ServerStatus> => {
 		const own = { pid: process.pid, workers: (await answering.runner?.last(context))?.pids() ?? [] };
 		return answering.status.kind === "starting"
-			? { kind: "starting", ...own }
+			? { ...answering.status, ...own }
 			: { ...answering.status, ...own, applying: answering.applying?.waiting ?? null };
 	};
 	if (kind === "status") return status();
@@ -738,7 +950,7 @@ export const SIGNED_IN: Facet<P4Principal> = defineFacet<P4Principal>((_host, se
 export function serverCoreFacet(runtime: ServerRuntime): Facet<P4Principal> {
 	return defineFacet<P4Principal>((host) => {
 		host.serve(ServerRuntime, { compose: () => runtime });
-		servePluginStateStore(host);
+		servePluginStateStore(host, runtime.config);
 		host.serve(WorkerRunners, {
 			compose: ([first, ...others], { report }) => {
 				// Two runners would each start workers of one session's store: a misconfiguration, never a choice.
@@ -793,6 +1005,12 @@ function configCandidates(
 		}
 	}
 	return candidates;
+}
+
+/** The real paths of those of `paths` that are there. */
+async function realPaths(paths: readonly string[]): Promise<string[]> {
+	const there = await Promise.all(paths.map((path) => realpath(path).catch(() => undefined)));
+	return there.filter((path) => path !== undefined);
 }
 
 /**

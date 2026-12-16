@@ -23,7 +23,7 @@ lower case on Linux and in the config family folder everywhere (it follows the X
 | --- | --- | --- | --- |
 | Config any Pi tool may read, the config family folder (`plugins/` every Pi loads) | `~/.config/pi` | `$XDG_CONFIG_HOME/pi` | `%USERPROFILE%\.config\pi` |
 | The agents' files (`AGENTS.md`, `mcp.json`, `skills/`, `prompts/`), on every machine the agents work on | `~/.config/pi` | `~/.config/pi` | `%USERPROFILE%\.config\pi` |
-| A Pi's own config (`pi.json`, `plugins/`) | `~/.config/pi/server/<name>` | `$XDG_CONFIG_HOME/pi/server/<name>` | `%USERPROFILE%\.config\pi\server\<name>` |
+| A Pi's own config (`pi.json`, `mcp.json`, `plugins/`) | `~/.config/pi/server/<name>` | `$XDG_CONFIG_HOME/pi/server/<name>` | `%USERPROFILE%\.config\pi\server\<name>` |
 | The machine's device policy (read only by Pi's tools; each file also from `<stem>.d/*.json`) | `/Library/Application Support/Pi/<file>`; for `pi.json` then the managed preferences `com.earendil.pi`, key `Policy` | `/etc/pi/<file>` | for `pi.json` only the registry value `HKLM\SOFTWARE\Policies\Pi\Policy` (a REG_SZ) |
 | A Pi's data (stores, sign-ins, sockets) | `~/Library/Application Support/Pi/Pis/<name>` | `$XDG_DATA_HOME/pi/pis/<name>` | `%LOCALAPPDATA%\Pi\Pis\<name>` |
 | A Pi's state (its log, `logs/server.log`) | `~/Library/Logs/Pi/Pis/<name>` | `$XDG_STATE_HOME/pi/pis/<name>` | `%LOCALAPPDATA%\Pi\Logs\Pis\<name>` |
@@ -53,15 +53,18 @@ lower case on Linux and in the config family folder everywhere (it follows the X
   test that sets `HOME` moves them all.
 - **One folder.** `p4 --dir <path>` keeps all of a Pi's kinds in that folder (its log in `logs/`, its cache in
   `cache/`), `pi-env --state <dir>` all of pi-env's.
+- **A Pi's plugin sources** live in its data: `plugin-sources/` (one link per source, a plugin root) and
+  `plugin-copies/` (the fetched copies, outside every root), both private; `p4 paths` names them `sources` and
+  `copies`.
 - **Config folders by reach.** What a person writes lives in the config family folder. What every Pi reads is at
   its top (`plugins/`); the agents' files are in `~/.config/pi`, the family folder's default place (below); what one
   tool reads alone is in that tool's folder: a Pi's own in `server/<name>`, pi-env's in `env` (planned: it reads no
   config). `server` holds the Pis' folders alone. A Pi reads its own folder, then the family folder. Folders of entries
   combine, an entry of one name taken from the most specific folder that has it, as a whole file is: every Pi loads
-  the plugins of both plugin roots, of two with one name its own (the other is reported as a discovery problem). `pi.json` is read from the Pi's own folder only (and the
-  device policy's, above); a key at several levels would take the most specific `pi.json`, whole (planned,
-  with the first such key). `--dir` reads no shared
-  folder. The config holds no data and no secret: it is the part a person may keep in a dotfiles repository.
+  the plugins of both plugin roots, of two with one name its own (the other is shadowed: listed apart, no problem;
+  Chord's roots in a stack). `pi.json` is read from the Pi's own folder only (and the device policy's, above); a key at
+  several levels would take the most specific `pi.json`, whole (planned, with the first such key). `--dir` reads no
+  shared folder. The config holds no data and no secret: it is the part a person may keep in a dotfiles repository.
 - **The agents' files** are read through the environment of the machine the agents work on (on another machine,
   pi-env's daemon there), always in `~/.config/pi` in its home (`%USERPROFILE%\.config\pi` on Windows): the home is
   what every login shell, `ssh` command and service manager agrees on, as for pi-env's own folders. Where
