@@ -24,7 +24,8 @@ after 1, 2, 4, 8 and 16 s, then it gives up), the
 | `bin.ts`, `supervisor.ts` | the command (`start`, `server`, `status`, `stop`, `restart`, `apply`, `list`, `paths`, `restore`) |
 | `stall-watch.ts` | `p4 server`'s watch on its own event loop: a check 5 s late or more is logged |
 | `local-socket.ts`, `local-pipe.ts` | `server.sock`, `supervisor.sock`: each a lock and the command's channel; the short link a socket path too long is bound and connected through (`socketAddress`, `shortLink`); on Windows each a named pipe whose holder proves itself (`local-pipe.ts`) |
-| `files.ts` | a Pi's directories by kind (`PiDirs`: config, data, state, cache where the platform puts each, `piDirsOn`, or `--dir`'s one), private modes, `openPrivateStore`, `writePrivate`, the staged data a start takes (`takeStaged`) |
+| `files.ts` | a Pi's directories by kind (`PiDirs`: config, data, state, cache where the platform puts each, `piDirsOn`, or `--dir`'s one), private modes, the config folder's and plugin roots' checks (`checkConfigDir`, `checkPluginRoots`), the port a Pi picked (`<data>/port.json`), `openPrivateStore`, `writePrivate`, the staged data a start takes (`takeStaged`) |
+| `config/` | the config reader (target §28): `openConfig` before the server starts, one publisher per declared file (`publisher.ts`: settle, generations, held values), each observation walking and reading every source (`observation.ts`, `walk.ts`, `trust.ts`, `formats.ts`, `os-policy.ts`), the watch plan on Chord's file watcher (`watch-plan.ts`), `pi.json`'s schemas and rules (`pi-config.ts`), what may be shown (`display.ts`), the declarations and `configFile` (`config-file.ts`, `/v1/server`), where a value came from (`config-origin.ts`) |
 | `server.ts`, `worker.ts` | the bootstraps: socket or session lock, store, host, plugins, the route, `ServerRuntime`, `WorkerRuntime` |
 | `app.ts` | `P4Principal`, `callerKey`, `API`, `KINDS` (facet kinds and their host packages), the base's addresses (`SIGN_OUT_PATH`, `INVITE_PATH`) |
 | `things/` | the things layer: kinds, workspaces, people and groups, ticks, the World, lists, records bound to things, and the page's registries, view host and view order; the core facets `pi.things` on the server and the page ([things.md](things.md)) |
@@ -37,7 +38,7 @@ after 1, 2, 4, 8 and 16 s, then it gives up), the
 | `links.ts`, `route-recovery.ts`, `closing-link.ts`, `current-workers.ts` | open links per sign-in; restarts held against an unsettled start; each session's current worker |
 | `install.ts`, `codemode-worker.ts` | checkout or release layout, the worker's entry and V8 flags |
 | `daemons.ts` | pi-env's daemons (`piEnvDaemons`, through `/v1/server` and `/v1/worker`): `P4_PI_ENV_DAEMONS` (a directory laid out as pi-env's `bin/`), the only place when set (set but naming no directory, or empty, throws); else this machine's own is a checkout's cargo build (`npm run build:daemon` in `packages/env`: release, then debug), then the installed pi-env's `bin/`, which a release carries for every supported system. Another system's daemon (`for(system)`, an SSH host's once its system is detected) comes from the variable's directory when set, else the installed `bin/` (a checkout's build only for this machine's system). A daemon is a regular file, through valid links. Resolved at each call, so a facet's setup can read it |
-| `api/v1/`, `web/` | the API (below); the page base ([page.md](page.md)): one slot, `PageRoot`, the chrome fills, inside the page-level command scope (`PageCommandScope`); its page facet serves `PageRoot`, `Components`, `PageConnection`, `LinkBase` (the host bridge contributes a framing host's link base), and the commands' `Commands`, `KeyRules`, `CommandMenu` and `KeyLog`, and contributes `pi.follow-links`: one `click` listener on the document (`followLinks(base)`, `api/v1/web/links.ts`) moving the page in place at a plain click on a link to its own address (`ownAddress`, with `LinkBase` and `useLinkHref`, in the same file), the link base read at each click; and `pi.command-keys`: the one `keydown` listener on the window (`dispatchKeys`, `api/v1/web/key-dispatch.ts`; target-api §21, "Commands and keys"), the registries read at each press |
+| `api/v1/`, `web/` | the API (below); the page base ([page.md](page.md)): one slot, `PageRoot`, the chrome fills (a notice with the command line's repair, `no-root.tsx`, while none does), inside the page-level command scope (`PageCommandScope`); its page facet serves `PageRoot`, `Components`, `PageConnection`, `LinkBase` (the host bridge contributes a framing host's link base), and the commands' `Commands`, `KeyRules`, `CommandMenu` and `KeyLog`, and contributes `pi.follow-links`: one `click` listener on the document (`followLinks(base)`, `api/v1/web/links.ts`) moving the page in place at a plain click on a link to its own address (`ownAddress`, with `LinkBase` and `useLinkHref`, in the same file), the link base read at each click; and `pi.command-keys`: the one `keydown` listener on the window (`dispatchKeys`, `api/v1/web/key-dispatch.ts`; target-api §21, "Commands and keys"), the registries read at each press |
 | `installable.ts`, `web/public/` | the installable app: the manifest, the Pi mark's icons and the service worker, served to anyone with the page's fonts and tokens (`pageAssets`, read once at the start: an edit applies with a restart, and no apply names it), the head's tags and the CSP they need ([page.md](page.md), "Installable and offline") |
 
 **Principals are identity only:** `{ kind: "person", person, name, signIn? }` (a `PersonId`), `{ kind: "worker",
@@ -50,8 +51,10 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
 
 ## The command, its sockets, a Pi's directories
 
-- **A Pi's directories** (`files.ts`): config (`pi.json`, the owner's plugin root, the commands plugin's `keybindings.json`: `ServerRuntime.configDir`, a
-  stopgap until the configuration work's `configFile` lands), data (stores, sign-ins, sockets:
+- **A Pi's directories** (`files.ts`): config (`pi.json` and the other config files, read by the config reader and
+  never written, target §28; the owner's plugin root; a logical path, never made real or made; the commands plugin's
+  `keybindings.json` still read through `ServerRuntime.configDir` until it moves onto `configFile`), data (stores,
+  sign-ins, sockets, the port a Pi picked at its first start without a declared one, `port.json`:
   `ServerRuntime.dataDir`), state (the log: `stateDir`), cache (`cacheDir`), each where the platform puts that kind
   (`piDirsOn`: Apple's folders on macOS, the XDG base directories elsewhere; the config in `pi/server/<name>`, the rest
   in `pi/pis/<name>`), or one directory with `--dir`, and its plugin roots, resolved once (`PiDirs.plugins`): its
@@ -62,12 +65,15 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   `docs/platform-paths.json` pins `piDirsOn` (`test/files.test.ts`). On macOS no variable is read: the Mac app,
   started from Finder, would not see them. The supervisor's server opens the real paths the command resolved
   (`P4_PI_DIRS`), also after a crash. A Pi in `~/.pi/p4/<name>` is moved into this layout by hand (README).
-- **Private directories:** every open makes each 0700 (files 0600) and refuses the home directory, a root, another
-  user's, a parent others may change, and for the data directory a path too long for its sockets even through a short
-  link (`checkSocketPaths`). The plugin roots and the folders holding them (the config directory, the family folder)
-  hold code the server runs: they are checked first, changing nothing (`checkPluginRoot`), and one other users may
-  write to is refused (the owner checks it); its group writing is allowed, as for the parent (a umask of 002 makes a
-  cloned plugin root 0775); a plugin root the server makes is 0700, whatever the umask. In a cache directory others
+- **Private directories:** every open makes the data, state and cache directories 0700 (files 0600) and refuses the
+  home directory, a root, another user's, a parent others may change, and for the data directory a path too long for
+  its sockets even through a short link (`checkSocketPaths`). The config directory, the plugin roots and the folders
+  holding them hold what the server reads and runs: they are the person's own (a read-only folder Nix made, a dotfiles
+  repository), checked first and never made or changed (`checkConfigDir`, `checkPluginRoots`, also before every
+  apply); one owned by another user than the user or root is refused, and one others may write to, or a group other
+  than the user's private group (a group of the user's alone, so a umask of 002 passes on a system with user private
+  groups), with the fix in the message. A missing plugin root is made 0700 (whatever the umask) only under a folder of
+  the user's own that it may write to; else it counts as empty. In a cache directory others
   may write to, p4's own entry (`node/`) is removed, nothing else (with `--dir` it is `<dir>/cache`, a name the owner
   may use). Data and state are declared hidden from agents by the environments plugin (`MachineHost.hidden`); the
   config is not, so an agent can work on the owner's plugins (with `--dir` the config is in the data directory, so
@@ -96,7 +102,7 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   (`shortLink`). Its folder is private to the user, as the data directory is. The Mac app connects to the long path
   itself (an oversized `sockaddr_un`).
 - **`p4 list`** lists the Pis of this machine (`pis()`: the folders with a Pi's name in the Pis' data folder) that
-  started once (they have a config) or whose sockets something holds, by name: state, port, data directory. Its states
+  started once (their data folder holds `server/`) or whose sockets something holds, by name: state, port, data directory. Its states
   (`PiState`, `stateOf`) are `running`, `starting`, `stopped`, `notAnswering`, `supervisorNotAnswering`, `unproven` and
   `supervisorUnproven` (a process holding the server's or the supervisor's channel could not prove it is this Pi's),
   and `unknown` for a Pi p4 could not ask (its data directory not private, an answer it does not understand: the error
@@ -105,7 +111,7 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   `{ "v": 1, "pis": [{ "name", "state", "port"?, "dataDir" }] }`, `port` left out while a Pi has none (the text's
   `-`); an `unknown` Pi is `{ "name", "state": "unknown", "dataDir", "error" }`, its error made well formed (an answer
   quoted in it is cut at a length, which can split a character: valid JSON has no lone surrogate); no Pi, `"pis": []`. `dataDir` is the data directory's real path once `existingDataDir` accepted it (also
-  for a Pi that fails after, its `pi.json` malformed), else the path as built from the name: a directory it resolved
+  for a Pi that fails after, its picked port malformed), else the path as built from the name: a directory it resolved
   and then refused (not private), its error naming the real path. No Pis' data folder is no Pi; one p4 cannot read
   fails the command (exit 1), as text and as JSON: an empty list would say every Pi is gone.
 - **`p4 stop`** asks `stop`; past `--wait` (10 s, `STOP_MS` in `src/bin.ts`) it kills the server, supervisor and workers
@@ -256,6 +262,29 @@ read keep their meaning at every version ([data.md](data.md) "Read before Chord:
 plugins off and on reads and writes it: [ERNDL-1666 Turn any plugin off and on in Pi's
 Settings](https://linear.app/earendil/issue/ERNDL-1666), planned.
 
+**Plugin sources** (`src/plugin-sources/`): what people write as a source (`source.ts`: the grammar, the lossless
+request, keys, labels, symlink names), versions (`versions.ts`, semver in the base, which facets can't import), and the
+inert preview (`staging.ts`, `stage`): a source's target resolved (npm's newest version within the want whose
+`@earendil-works/p4` peer range admits this p4; a git ref exactly, through `git ls-remote` with full ref names) and
+fetched into an owned copy under `<data>/plugin-copies/<id>/` (`.p4-copy` written first, Chord's `fetchPlugin` writes
+`package/`, `copy.json` last), walked before anything reads it (regular files and folders only, at most 100,000
+entries and 256 MiB), then discovered under its final link name and read: each plugin's manifest and maker as the
+selection reads them, each package's p4 peer range and dependencies (no host package), no `.npmrc` at an install top.
+Nothing of the package runs and no dependency is installed. npm runs as `[node, npm-cli.js]` from Node's own
+distribution beside `process.execPath`; git and tar from the system, each checked once per process. The commands
+(`commands.ts`) run in their own process group, killed and awaited at their deadline (30 s for metadata, 10 minutes for
+a fetch) or on abort; their output goes to the server's log only. The disk (`disk.ts`): the sources root under
+`<data>/plugin-sources/` holds one link per source (a directory junction on Windows), published under a hidden temporary
+name and renamed over the old one; the copies under `<data>/plugin-copies/`; p4 deletes only a link with a reserved name
+(never its target) and a copy holding `.p4-copy`; the sweep deletes every such copy no link points at. The effective
+list (`effective.ts`): the admin's sources, `pi.json`'s and the app's merged by key, admin over file over app, each
+with its record's case (current; exact recovery of the running artifact when its copy is gone; a changed request to
+resolve; the app's approved artifact back once the file dropped it; dropped), an owner's copy never serving the
+admin's; `byLink` answers a plugin's source by its link's name. The start's plan (`start.ts`): pending intents judged
+against the list first, then the links to make, the missing folders and the startup commit's record changes. The rest
+(the start's wiring, publication in the plugins' change queue, updates and the surfaces): [ERNDL-1737 Install plugins
+from npm, git or a local folder](https://linear.app/earendil/issue/ERNDL-1737), planned.
+
 ## The API surface
 
 | Entry point | For | Holds (target-api §2 lists every name) |
@@ -335,8 +364,8 @@ Test what a plugin contributes to the base at the lowest tier that runs it: a co
 - **Lazy:** the page base builds at the first page request or apply, base records at the first apply (or once the
   owner holds `ControlPlugins`). A server that served no page and applied nothing has paid for neither.
 - **A worker start** is a fork, a lock, a store and plugin evaluation; the compile cache is flushed, so the next
-  starts warm. The runner's stand-in worker imports `src/api/v1/shared/control.ts` alone, not `/v1/server`, whose import
-  its comment puts at 350 to 500 ms per start (`plugins/runner/test/stand-in.ts`).
+  starts warm. The runner's stand-in process (`plugins/runner/test/stand-in.ts`) takes the worker's real IPC envelope
+  from `src/api/v1/shared/control.ts` through `test/worker-control.ts`, without loading all of `/v1/server` per fork.
 - **The composed runner** is recomposed only when the runner or a wrap changes.
 
 ## Footguns

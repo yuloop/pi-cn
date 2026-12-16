@@ -1,5 +1,5 @@
 // The mutation check (testing.md rule 12; `test/mutate.ts`) for the mentions plugin's rules (ERNDL-1496, ERNDL-1547): a
-// mention the agents can't open carries no id; the check opens the thing as the agents, a refusal is no error; the
+// mention the agents can't open carries its ids and no content; the check opens the thing as the agents, a refusal is no error; the
 // session's own agent from its workspace; the composer asks per subject without an answer, a recheck about every chip
 // and owed when cut short, an answer dropped with its subject's leaving the draft; Things here without a thing hidden
 // here; a notebook's expansion says what it left; the input's mention count bound; each mention's share of the input's
@@ -13,8 +13,7 @@
 // found comes before the stale, a group back in the list joins below, another component under a source's key starts
 // with nothing and so does a source rendered again after it left (also where a queued report is replayed after it
 // came back), the groups that stay keep their order when a source is gone, only the current query's failures show, a
-// search starting over says so before the page's effects, and Go to opens no stale row. Run by hand (through
-// `heavy.sh test`), not by `npm test`:
+// search starting over says so before the page's effects, and Go to opens no stale row. Run by hand, not by `npm test`:
 //   node --conditions=source --disable-warning=ExperimentalWarning plugins/mentions/test/mutations.ts
 
 import { type Mutation, mutate } from "../../../test/mutate.ts";
@@ -68,12 +67,12 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "the old search cancelled",
 	},
 	{
-		rule: "a thing the agents can't open is unavailable: no id, no content",
+		rule: "a thing the agents can't open is unavailable: its ids, no content",
 		file: `${M}/things-type.ts`,
 		find: 'if (ref === undefined) return { kind: "unavailable" };',
 		replace: "",
 		tests: THINGS,
-		fails: "the missing thing's id stays out",
+		fails: "the missing thing is unavailable",
 	},
 	{
 		rule: "the check opens the thing as the agents: unavailable once they are taken out",
@@ -198,7 +197,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a subject of a type the worker doesn't have is not stored",
 		file: `${M}/expansion.ts`,
-		find: "const sent = entries[index] === undefined ? { ...mention, subject: null } : mention;",
+		find: "const sent = entry === undefined ? { ...mention, subject: null } : mention;",
 		replace: "const sent = mention;",
 		tests: WORKER,
 		fails: "a subject nothing checked is not stored",

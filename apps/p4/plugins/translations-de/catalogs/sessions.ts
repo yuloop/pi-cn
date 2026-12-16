@@ -13,6 +13,8 @@ export const catalog = {
 		defaultsHidden:
 			"Hier deaktiviert: Neue Sitzungen beginnen hier mit den eingebauten Vorgaben (kein Modell ausgewählt, dein Benutzerordner, geteilt).",
 		sessionTitle: "Sitzung",
+		sessionsTitle: "Sitzungen",
+		sessionMention: "Sitzung",
 		fixedLine: "Teil dieser Sitzung: Kann nicht entfernt oder verschoben werden.",
 		tickRead: "Lesen",
 		tickSend: "Senden",
@@ -49,7 +51,7 @@ export const catalog = {
 		whereItWorks: "Wo die Sitzung arbeitet",
 		thisDevice: "Dieses Gerät",
 		machineFolder: (first: string, second: string) => `${first} · ${second}`,
-		on: "auf",
+		onJoiner: "auf",
 		machineHeading: "Rechner",
 		folderOnMachine: (machine: string) => `Ordner auf ${machine}`,
 		machineOffline: "offline",

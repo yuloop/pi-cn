@@ -1,5 +1,5 @@
 // The mutation check (testing.md rule 12; "test/mutate.ts") for the things layer's rules and fixes and the notes kind.
-// Run by hand (through `heavy.sh test`), not by `npm test`:
+// Run by hand, not by `npm test`:
 //   node --conditions=source --disable-warning=ExperimentalWarning test/things/mutations.ts [--rule=<rule>...]
 
 import { type Mutation, mutate } from "../mutate.ts";
@@ -7,6 +7,10 @@ import { MOVES } from "./move-mutations.ts";
 
 /** Keyed makes: a thing server code keeps, its id derived from a key (`keyed-make.ts`). */
 const KEYED = "test/things/keyed-make.test.ts";
+
+/** Device policy's compile and judgements (`policy-compile.ts`, `policy.ts`, target §4 "Policy"). */
+const POLICY = "test/things/policy.test.ts";
+const POLICY_COMPILE = "test/things/policy-compile.test.ts";
 
 /** The children, inert ancestors and paths to presence held through `Workspace` (ERNDL-1410). */
 const WORKSPACE_OBJECT = "test/things/workspace-object.test.ts";
@@ -1146,7 +1150,7 @@ const PEOPLE_PAGES: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1273: Add member's picker offers persons only (in a browser)",
 		file: "plugins/things/party-picker.tsx",
-		find: '(purpose === "recipients" || row.party.kind === "person") && ',
+		find: "row.party.kind === kind && ",
 		replace: "",
 		tests: ["plugins/things/test/group-view.test.ts"],
 	},
@@ -2452,7 +2456,7 @@ const SHARE: readonly Mutation[] = [
 		find: "{warns ? (",
 		replace: "{false ? (",
 		tests: ["plugins/things/test/share-adding.stand-ins.test.tsx"],
-		fails: "Chat becomes Private",
+		fails: "shows the session privacy notice",
 	},
 	{
 		rule: "ERNDL-1503 step 3: a link to one thing with a group previews what the group gives elsewhere",
@@ -2505,8 +2509,8 @@ const SHARE: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1503 step 3: Add waits while the session's Private is unknown",
 		file: "plugins/things/add-people.tsx",
-		find: "disabled={!canSave || privacyUnknown}",
-		replace: "disabled={!canSave}",
+		find: 'disabled={people.kind !== "ready" || privacyUnknown}',
+		replace: 'disabled={people.kind !== "ready"}',
 		tests: ["plugins/things/test/share-adding.stand-ins.test.tsx"],
 		fails: "unknown Private: warned, Add waits",
 	},
@@ -3459,8 +3463,8 @@ const PEOPLE: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1592 a fixed thing's row sheet offers no Delete",
 		file: "plugins/things/row-actions.ts",
-		find: "remove: here && !row.fixed && move,",
-		replace: "remove: here && move,",
+		find: "remove: here && !row.fixed && row.kept === null && move,",
+		replace: "remove: here && row.kept === null && move,",
 		tests: ["plugins/things/test/settings-fixed.stand-ins.test.tsx"],
 		fails: "[data-things-row-delete]",
 	},
@@ -3917,6 +3921,124 @@ const RUNNING_CALLS: readonly Mutation[] = [
 		replace: "\t\t\tif (run > 1) ctx.abortSignal?.throwIfAborted();\n\t\t\tif (run > 0)",
 		tests: [CALLS],
 		fails: "a stopped job starts no run",
+	},
+];
+
+/** Kept things (`kept.ts`, target §8 "Kept things"): their fences, the live step and who may remove or move them. */
+const KEPT_TEST = "test/things/kept.test.ts";
+
+const KEPT: readonly Mutation[] = [
+	{
+		rule: "a kept make decided from a stale state prepares nothing",
+		file: "src/things/make.ts",
+		find: "\tif (request.kept !== undefined) fresh(store, request.kept);\n\tconst kept",
+		replace: "\tconst kept",
+		tests: [KEPT_TEST],
+		fails: "no making for a stale state",
+	},
+	{
+		rule: "a kept make's commit is fenced by its file's generation",
+		file: "src/things/make.ts",
+		find: "\t\t\t\t\tif (request.kept !== undefined) fresh(store, request.kept);\n",
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "a kept make needs a key, server code, Pi and no fixed",
+		file: "src/things/store.ts",
+		find: "(args.caller !== undefined || args.workspace !== world!.pi || key === undefined || args.fixed)",
+		replace: "(args.caller !== undefined || key === undefined || args.fixed)",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "the live step writes nothing for an unchanged layer",
+		file: "src/things/store.ts",
+		find: '\t\t\t\t\tif (row.keptLayer === claim.layer) return "live";\n',
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "no commit for an unchanged layer",
+	},
+	{
+		rule: "the live step's layer write is fenced",
+		file: "src/things/store.ts",
+		find: "\t\t\t\t\t\tif (!makeStore.configCurrent(claim.file, claim.generation)) throw staleConfig(claim.file);\n",
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "the live step finds a thing a delete took gone, and the make makes it fresh",
+		file: "src/things/store.ts",
+		find: 'if (row === undefined || row.archivedAt !== NOT_ARCHIVED) return "gone";',
+		replace: 'if (row === undefined || row.archivedAt !== NOT_ARCHIVED) return "live";',
+		tests: [KEPT_TEST],
+		fails: "made fresh, never a no-op",
+	},
+	{
+		rule: "the live step refuses a thing its keeper doesn't keep from its file",
+		file: "src/things/store.ts",
+		find: "\t\t\t\t\t\trow.keptBy !== claim.keeper ||\n",
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "a kept removal re-checks its keeper and file at its turn",
+		file: "src/things/store.ts",
+		find: "if (row !== undefined && (row.keptBy !== kept.keeper || row.keptFile !== kept.file))",
+		replace: "if (row !== undefined && row.keptFile !== kept.file)",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "a kept removal is fenced by its file's generation",
+		file: "src/things/store.ts",
+		find: "\t\t\t\t\t\t\t\tif (!makeStore.configCurrent(kept.file, kept.generation)) throw staleConfig(kept.file);\n",
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "people and agents can't remove a kept thing",
+		file: "src/things/tree.ts",
+		find: '\tif (kept !== null && caller !== undefined && caller.kind !== "server") throw keptStays(thing, kept);\n',
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "nobody moves a kept thing",
+		file: "src/things/tree.ts",
+		find: "\tif (kept !== null) throw keptStays(thing, kept);\n",
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "refusal: it was not refused",
+	},
+	{
+		rule: "a kept thing has no bare row: no Move",
+		file: "src/things/list-rows.ts",
+		find: " && row.keptBy === NOT_KEPT && ",
+		replace: " && ",
+		tests: [KEPT_TEST],
+		fails: "a kept one offers no Move",
+	},
+	{
+		rule: "a kept layer's change patches the lists",
+		file: "src/things/world.ts",
+		find: " ||\n\t\tbefore.keptLayer !== after.keptLayer",
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "the list row's new layer",
+	},
+	{
+		rule: "`restoring` turns true at a restore's begin",
+		file: "src/things/store.ts",
+		find: "\t\t\trestoring.set(true);\n",
+		replace: "",
+		tests: [KEPT_TEST],
+		fails: "restoring once begun",
 	},
 ];
 
@@ -4497,18 +4619,26 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the agents picker by name keeps only the names starting with the query (page audit)",
 		file: "src/things/picker.ts",
-		find: 'return prefix === "" || line.sort.startsWith(prefix) ? line : undefined;',
-		replace: "return line;",
+		find: 'if (prefix === "" || line.sort.startsWith(prefix)) return line;',
+		replace: "if (line !== undefined) return line;",
 		tests: [PICKER],
 		fails: "the names starting with s0",
 	},
 	{
 		rule: "a name searched matches only the agents the reader may name (page audit)",
 		file: "src/things/picker.ts",
-		find: "\tif (label.unnamed) return undefined;\n\treturn { ...shown, rank: 0, sort: line.sort };",
-		replace: "\treturn { ...shown, rank: 0, sort: line.sort };",
+		find: 'if (label.unnamed && (prefix !== "" || parent !== undefined)) return undefined;',
+		replace: "if (label.unnamed && parent !== undefined) return undefined;",
 		tests: [PICKER],
 		fails: "an unnamed agent matches no name",
+	},
+	{
+		rule: "a selected workspace offers only named sessions directly in it",
+		file: "src/things/picker.ts",
+		find: "if (parent !== undefined && line.parent !== parent) return undefined;",
+		replace: "",
+		tests: [PICKER],
+		fails: "only the selected workspace’s sessions",
 	},
 	{
 		rule: "the agents picker reads the agents' rows above the caller's places: they come down (page audit)",
@@ -4634,8 +4764,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "Add people waits for Share's list (page audit, M2b recheck 2)",
 		file: "plugins/things/add-people.tsx",
-		find: "disabled={!canSave || privacyUnknown}",
-		replace: "disabled={picked === undefined || privacyUnknown}",
+		find: 'disabled={people.kind !== "ready" || privacyUnknown}',
+		replace: "disabled={privacyUnknown}",
 		tests: [SHARE_WRITES],
 		fails: "Add waits for Share's list",
 	},
@@ -4782,9 +4912,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the agents list's patch function keeps none of its computation (page audit, M2b recheck 3)",
 		file: "src/things/picker.ts",
-		find: "\treturn { rows, rowOf: listedRowOf(r, who, prefix, new Set(rows.map(({ partyKey: key }) => key))) };",
+		find: "\treturn { rows, rowOf: listedRowOf(r, who, filter, new Set(rows.map(({ partyKey }) => partyKey))) };",
 		replace:
-			"\tconst kept = agentGrants(r, r.rules.offering(who).roots, prefix, () => {});\n\treturn { rows, rowOf: (key) => (kept.grants.size < 0 ? undefined : listedRowOf(r, who, prefix, new Set(rows.map(({ partyKey: k }) => k)))(key)) };",
+			"\treturn { rows, rowOf: (key) => (grants.size < 0 ? undefined : listedRowOf(r, who, filter, new Set(rows.map(({ partyKey }) => partyKey)))(key)) };",
 		tests: [PICKER],
 		fails: "the old team lines kept by the empty picker",
 	},
@@ -4824,17 +4954,16 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the stand-in agents picker searches each workspace apart (page audit, M2b recheck)",
 		file: "src/api/v1/testing/page/people-objects.ts",
-		find: "const source = self.get(AgentRows, { workspace: params.workspace, screen: params.screen });",
-		replace:
-			'const source = self.get(AgentRows, { workspace: "" as typeof params.workspace, screen: params.screen });',
+		find: "const source = self.get(AgentRows, params);",
+		replace: 'const source = self.get(AgentRows, { ...params, workspace: "" as typeof params.workspace });',
 		tests: ["test/stand-in-people.test.tsx"],
 		fails: 'await shows("AlphaBravo");',
 	},
 	{
 		rule: "the agents picker says why its list is not available (page audit, M2b recheck)",
-		file: "plugins/things/party-picker.tsx",
+		file: "plugins/things/recipient-picker.tsx",
 		find: "<HoldError hold={agents} />",
-		replace: "",
+		replace: "null",
 		tests: [READ_STATES],
 		fails: "the agents read failed, in words",
 	},
@@ -7392,7 +7521,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1249: a fixed thing's kind's `making` runs before the commit",
 		file: "src/things/make.ts",
-		find: 'const answer = await prepare(\n\t\t\tstore,\n\t\t\tpart,\n\t\t\t"thing",\n\t\t\t(hooks) => hooks.makingThing?.({ thing: made.thing, workspace, input, by }, ctx),\n\t\t\tctx,\n\t\t);',
+		find: 'const answer = await prepare(\n\t\t\tstore,\n\t\t\tpart,\n\t\t\t"thing",\n\t\t\t(hooks) => hooks.makingThing?.({ thing: made.thing, workspace, input, by, kept: null }, ctx),\n\t\t\tctx,\n\t\t);',
 		replace: "const answer = undefined;",
 		tests: ["test/things/make.test.ts"],
 	},
@@ -7470,7 +7599,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1249 r1: a fixed thing's `making` is written down as its own `pi.things.making` job",
 		file: "src/things/make.ts",
-		find: 'const answer = await prepare(\n\t\t\tstore,\n\t\t\tpart,\n\t\t\t"thing",\n\t\t\t(hooks) => hooks.makingThing?.({ thing: made.thing, workspace, input, by }, ctx),\n\t\t\tctx,\n\t\t);',
+		find: 'const answer = await prepare(\n\t\t\tstore,\n\t\t\tpart,\n\t\t\t"thing",\n\t\t\t(hooks) => hooks.makingThing?.({ thing: made.thing, workspace, input, by, kept: null }, ctx),\n\t\t\tctx,\n\t\t);',
 		replace:
 			"part.started = true;\n\t\tconst answer = await part.hooks?.makingThing?.({ thing: made.thing, workspace, input, by }, ctx);",
 		tests: ["test/things/pending-makes.test.ts"],
@@ -7611,6 +7740,7 @@ const MUTATIONS: readonly Mutation[] = [
 	...REMOVE,
 	...ARCHIVE,
 	...ROLE_PLACES_ACTIVITY,
+	...KEPT,
 	...PEOPLE,
 	{
 		rule: "the where line shown last stays on a cold worker (kv-audit F3)",
@@ -7750,17 +7880,17 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a keyed make decides live and archived by its first read",
 		file: "src/things/keyed-make.ts",
-		find: '\t\t\tcase "archived":\n\t\t\t\tthrow',
+		find: '\t\t\t\tcase "archived":\n\t\t\t\t\tthrow',
 		replace:
-			'\t\t\tcase "archived":\n\t\t\t\tawait this.#settled(thing, ctx);\n\t\t\t\tif ((await this.#store.standing(thing, ctx)) === "none") return (await makeAt(thing), thing);\n\t\t\t\tthrow',
+			'\t\t\t\tcase "archived":\n\t\t\t\t\tawait this.#settled(thing, ctx);\n\t\t\t\t\tif ((await this.#store.standing(thing, ctx)) === "none") return (await makeAt(thing), thing);\n\t\t\t\t\tthrow',
 		tests: [KEYED],
 		fails: "a keyed make never makes while the earlier thing's retirement runs",
 	},
 	{
 		rule: "one keyed make of an id at a time",
 		file: "src/things/keyed-make.ts",
-		find: "\t\tawait this.#claim(thing, ctx);\n\t\ttry {\n\t\t\treturn await this.#make(thing, makeAt, ctx);\n\t\t} finally {\n\t\t\tthis.#release(thing);\n\t\t}\n",
-		replace: "\t\treturn await this.#make(thing, makeAt, ctx);\n",
+		find: "\t\tawait this.#claim(thing, ctx);\n\t\ttry {\n\t\t\treturn await this.#make(thing, makeAt, live, ctx);\n\t\t} finally {\n\t\t\tthis.#release(thing);\n\t\t}\n",
+		replace: "\t\treturn await this.#make(thing, makeAt, live, ctx);\n",
 		tests: [KEYED],
 		fails: "two keyed makes at once make one thing",
 	},
@@ -7799,7 +7929,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "Q6: a begin whose caller was cancelled ends its gate",
 		file: "src/things/store.ts",
-		find: "\t\t\t\trestores.value.end(begun);\n",
+		find: "\t\t\t\tendRestore(begun);\n",
 		replace: "",
 		tests: [RESTORES],
 		fails: "the Pi takes no changes until it is done",
@@ -7868,6 +7998,110 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: [RESTORES],
 		// The wait for the seeded thing on disk never passes: the case's waits name it.
 		fails: "eventually: false did not pass",
+	},
+	{
+		rule: "policy: a changing row is closed before every early allow",
+		file: "src/things/policy.ts",
+		find: "\tif (row.runsState === CHANGING) return CHECKING;\n",
+		replace: "",
+		tests: [POLICY],
+		fails: "a changing row is closed",
+	},
+	{
+		rule: "policy: a kind with no registration is held back while anything restricts",
+		file: "src/things/policy.ts",
+		find: "return now.compiled.restricts ? UNREGISTERED : undefined;",
+		replace: "return undefined;",
+		tests: [POLICY],
+		fails: "a kind with no registration is held back while anything restricts",
+	},
+	{
+		rule: "policy: a seeded kind is never restricted, through its interface neither",
+		file: "src/things/policy-compile.ts",
+		find: 'if (facts.level === "workspace" || facts.seeded) {',
+		replace: 'if (facts.level === "workspace") {',
+		tests: [POLICY_COMPILE],
+		fails: "the seeded kind isn't restricted through its interface",
+	},
+	{
+		rule: "policy: an unreadable layer governs the kinds an interface's entry could",
+		file: "src/things/policy-compile.ts",
+		find: 'if (ownApplies || facts.implements !== "") for',
+		replace: "if (ownApplies) for",
+		tests: [POLICY_COMPILE],
+		fails: "a kind bound only through its interface is blocked",
+	},
+	{
+		rule: "policy: a kind's merged policy keeps its object while it says the same",
+		file: "src/things/policy-compile.ts",
+		find: "sameKindPolicy(before ?? undefined, merged)",
+		replace: "false",
+		tests: [POLICY_COMPILE],
+		fails: "a shadowed entry's change keeps the merged policy's object",
+	},
+	{
+		rule: "policy: only the newest compile records a kind's policy",
+		file: "src/things/policy-compile.ts",
+		find: "if (turn === lineage.newest || before === undefined)",
+		replace: "if (turn > 0)",
+		tests: [POLICY_COMPILE],
+		fails: "an older compile asked late overwrote the newest record",
+	},
+	{
+		rule: "policy: a deny refuses what it names",
+		file: "src/things/policy.ts",
+		find: '\tfor (const { by, matcher } of p.deny) if (matches(matcher, runs, url)) return { reason: "notAllowed", by };\n',
+		replace: "",
+		tests: [POLICY],
+		fails: "a make running what a deny names",
+	},
+	{
+		rule: "policy: a listed thing needs its declaration's keeper and file",
+		file: "src/things/policy.ts",
+		find: "\tif (declared.keeper !== row.keptBy || declared.file !== row.keptFile) return false;\n",
+		replace: "",
+		tests: [POLICY],
+		fails: "a listed thing needs its declaration's keeper and file",
+	},
+	{
+		rule: "policy: only the row's keeper and file write a listed thing",
+		file: "src/things/policy.ts",
+		find: "\t\t\twriter.file === row.keptFile &&\n",
+		replace: "",
+		tests: [POLICY],
+		fails: "a write by the keeper of another file is refused",
+	},
+	{
+		rule: "policy: a caller's make of a locked kind is refused",
+		file: "src/things/policy.ts",
+		find: 'if (caller === "wire") {',
+		replace: 'if (caller === "server") {',
+		tests: [POLICY],
+		fails: "a caller's make of a locked kind is refused",
+	},
+	{
+		rule: "policy: an attempt captured before a change is stale",
+		file: "src/things/policy.ts",
+		find: "\tif (source.runs === null || !sameRuns(source.runs, captured)) return CHECKING;\n",
+		replace: "",
+		tests: [POLICY],
+		fails: "an attempt captured before a change is stale",
+	},
+	{
+		rule: "policy: a frozen locked field admits only an unchanged write",
+		file: "src/things/policy.ts",
+		find: '\tif (locked.kind === "value" && sameValue(to, locked.value)) return undefined;\n',
+		replace: "\treturn undefined;\n",
+		tests: [POLICY],
+		fails: "a frozen field's change is refused",
+	},
+	{
+		rule: "policy: a requested lock protects its kept thing while the field is frozen",
+		file: "src/things/policy.ts",
+		find: 'return field.kind === "frozen" || field.value === true ? lock : undefined;',
+		replace: 'return field.kind === "value" && field.value === true ? lock : undefined;',
+		tests: [POLICY],
+		fails: "a requested lock protects while its field is frozen",
 	},
 ];
 

@@ -24,6 +24,9 @@ table, query, list) mean what `packages/chord/docs/design.md` §2 says. A new wo
 | interface | a contract many kinds implement (`<plugin>Plugin.interface`: `pi.environments.machine`) | family, trait |
 | kind hooks | a kind's server hooks (`making`, `made`, `deleted`, `workspaceGone`), registry `KindHooks` | thing hooks |
 | fixed thing, starter thing | what a workspace kind's `making` answers (`WorkspaceThing`): fixed stays, a starter may go | seeds |
+| keyed thing | a thing made with a `key` (`makeThing(..., { key })`): its id derives from the key, so a delete and a make again keep the id | kept thing (for any keyed one), stable thing |
+| kept thing, keeper | a keyed thing a plugin (its keeper, `keptBy`) keeps in step with an entry of a config file (`kept`: keeper, layer, file); only server code removes it, nobody moves it out of Pi | managed thing, marked thing (a mark is a person's value on a row) |
+| a thing named by key | a config file's `{ "thing": "<kind>:<key>" }` (a keyed thing) or `{ "thing": "<kind>" }` (a kind's seeded thing): `ThingByKey`, read once where it is applied | thing reference (a reference is Chord's held object) |
 | link | a thing's place in a workspace; shown below unless hidden | share, attach |
 | party | whom a role is given to: a person, a group, a session's agents (`agent:S`) | principal, member |
 | role | a party's rung at a place or on a thing; a plugin role is an extra on a row (`plugin().role`) | permission level |
@@ -112,12 +115,12 @@ Examples are from `apps/p4/plugins/notes/` unless named.
 
 Every name a plugin declares, and every name it puts in a space plugins share, is its plugin name, a dot and a short
 name (`pi.notes.notes`), made by its maker in `plugin.ts`, `notesPlugin = plugin("pi.notes")`
-([target-api.md](target-api.md) §2, "Names"). A plugin name is plain: dot-separated parts, at most 128 characters (a view id is at most 256), its
-author's to make unique (`acme.polls`; dots namespace it); a built-in's is `pi.<folder>`, the base's own names are `pi.<short>`, and no
-plugin is named `pi`. **`pi.` is reserved for pi core** (the base, the built-in plugins and Durable, whose own are
-`pi.user`, `pi.generation`, ...): other plugins never name anything `pi.…`. This is a convention, not checked. No
-`package.json` names a plugin, and nothing checks at registration that a plugin declares only its own names: a clash
-shows as Chord's "served twice" or a registry's duplicate report.
+([target-api.md](target-api.md) §2, "Names"). A plugin name is plain: dot-separated parts, at most 128 characters (a
+view id is at most 256), its author's to make unique (`acme.polls`; dots namespace it); a built-in's is `pi.<folder>`,
+the base's own names are `pi.<short>`, and no plugin is named `pi`. **`pi.` is reserved for pi core** (the base, the
+built-in plugins and Durable, whose own are `pi.user`, `pi.generation`, ...): other plugins never name anything `pi.…`.
+This is a convention, not checked. No `package.json` names a plugin, and nothing checks at registration that a plugin
+declares only its own names: a clash shows as Chord's "served twice" or a registry's duplicate report.
 
 **Kebab case.** Every part of a plugin name and every short name made through `<plugin>Plugin.x(short)` (kinds,
 workspace kinds, interfaces, stores, tables, documents, registries, jobs, marks, Selections, entries, views, apps, ids,

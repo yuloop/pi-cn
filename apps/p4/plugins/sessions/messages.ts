@@ -12,6 +12,9 @@ export const messages = sessionsPlugin.messages({
 		defaultsHidden:
 			"Disabled here: new sessions here start from the built-in defaults (no model chosen, your home folder, shared).",
 		sessionTitle: "Session",
+		// The session mention type's group in the `@` list and what a screen reader says its chip is.
+		sessionsTitle: "Sessions",
+		sessionMention: "session",
 		fixedLine: "Part of this session: it can't be removed or moved.",
 		tickRead: "Read",
 		tickSend: "Send",
@@ -51,7 +54,7 @@ export const messages = sessionsPlugin.messages({
 		thisDevice: "This device",
 		machineFolder: (first: string, second: string) => `${first} · ${second}`,
 		/** A location in a sentence: "webshop on build-box", the word between the folder and the machine. */
-		on: "on",
+		onJoiner: "on",
 		machineHeading: "Machine",
 		folderOnMachine: (machine: string) => `Folder on ${machine}`,
 		machineOffline: "offline",

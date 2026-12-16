@@ -4251,7 +4251,7 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   listed folder or a checkout restored), as the stat sweep had before D172. Options: (A) more holds, one per layout
   discovery supports (a listed folder's missing manifest, a dangling target's directory), each with a release rule; (B)
   as D172 did for files, run discovery again in full at every build over the roots but the installed ones (listed once,
-  D26: an installed root changes by an upgrade, which restarts) and take its result. Measured through `heavy.sh bench`:
+  D26: an installed root changes by an upgrade, which restarts) and take its result. Measured pinned to CPUs 0-7:
   about 2 ms for p3's plugin root (19 plugins), 4 ms for p2's built-in root (48), 8 ms for 100 plugins (comparing two
   results 0.01-0.07 ms). Taken: (B): whatever discovery would find, a build finds, for any layout;
   `Discovery.manifests`, `ManifestRead`, the watcher's manifest and missing-manifest holds go, `Plugin.manifest` (the
@@ -5722,3 +5722,12 @@ Refines "References share one wire hold".
 - **Limits:** the watcher's stamps are device, inode, size and modification time, so a `chmod`, a `chown` or an atomic
   replacement with the same bytes gives no change, and watching the folder of a file lists the whole folder. A watch of
   one file's metadata without listing its folder is a later change, asked for separately.
+
+## Selecting plugin folders without changing the root (2026-12-16)
+
+- **Problem:** a p4 test server running some built-ins made a temporary root of links. Each server thus built the
+  same facets again: the run's facet cache rightly serves only plugins rooted in the unchanging checkout.
+- **Options:** keep the links and rebuild; let the cache reuse builds across different roots (but the root decides
+  what a plugin may import); or select folders during discovery in the original root.
+- **Decision:** `PluginRoot.only` selects by plugin folder name before roots are merged (design §21). Excluded folders
+  do not ask for discovery. A file copied from one is still a tracked input. No change to builds or the cache.

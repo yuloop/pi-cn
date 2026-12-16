@@ -212,7 +212,9 @@ its `home`) is a new version, so a reader or contributor built against the old o
 Write rows with the old definition, close the store, open it with the new code, and read them back. Here notes'
 version 2 adds `pinned` (`evolveTable(RowsV1, (t) => t.add("pinned", bool({ default: false })))`); this one
 type-checks and passes (the things store's `pi.things.invites` version 2 has one:
-`test/things/people.test.ts`, "an old store's invite links"):
+`test/things/people.test.ts`, "an old store's invite links"; `pi.things.things` version 2, which adds a kept thing's
+`keptBy`, `keptLayer` and `keptFile` with their defaults and no data step, has one written from version 1's SQL:
+`test/things/things-old-store.test.ts`):
 
 ```ts
 // test/store.test.ts: version 1 writes through an object of the store's own name, so the table is the same one
@@ -267,7 +269,8 @@ which holds what discovery needs before any plugin loads: the app's plugin switc
 `switchedAt`), the app's plugin sources (`sources`) and what each resolved to (`source-records`). The selection filters
 the first discovery, before any facet is served, so the start reads these tables in SQL on the closed file
 (`readSelectionStore`, after a staged restore is taken and before the store opens). The base writes them only through
-the local; it never writes SQL.
+the local (`switch`; `publishSources`, a publication of plugin sources: the app's rows and the records, written and
+removed in one transaction, each record's `revision` raised); it never writes SQL.
 
 - **Each table's record in Chord's catalog is checked first** (`chord_tables`: its version, state and fingerprint),
   with the refusals Chord's activation makes (`checkRecorded`, a copy pinned to Chord by

@@ -43,7 +43,7 @@ import {
 import type { ApplyResult } from "@earendil-works/p4/v1/server";
 import type { ApplyRecords } from "./apply-records.ts";
 import type { Bases } from "./base-code.ts";
-import { failedPlugins, linesOf } from "./failure-lines.ts";
+import { failedPlugins, failureLines } from "./failure-lines.ts";
 import type { ObservedPlugins } from "./observed-plugins.ts";
 import type { PluginFailures } from "./plugin-failures.ts";
 
@@ -58,6 +58,11 @@ export type ApplyingOptions = {
 	steps(): { readonly server: RolloutStep; readonly workers: RolloutStep; readonly web: RolloutStep };
 	readonly records: ApplyRecords;
 	readonly failures: PluginFailures;
+	/**
+	 * What runs before each apply builds: the config files read again (`ConfigReader.reconcile`: what watching can't
+	 * see, a `chmod`, shows here) and the owner's plugin roots judged again; a rejection stops the apply with its reason.
+	 */
+	prepare(context: Context): Promise<void>;
 	/** Told every minute an apply goes on, with what it waits on. */
 	readonly onWaiting: (waiting: ApplyWaiting) => void;
 };
@@ -110,6 +115,11 @@ export class Applying {
 			clearInterval(telling);
 			this.#waiting = undefined;
 		};
+		waits("reading the config files");
+		await this.#options.prepare(requester).catch((error: unknown) => {
+			done();
+			throw error;
+		});
 		waits("comparing the bases");
 		const comparison = await bases.compared(requester).catch((error: unknown) => {
 			done();
@@ -229,7 +239,7 @@ export class Applying {
 			stopped:
 				applied.stopped === undefined
 					? null
-					: { step: applied.stopped.step, lines: linesOf(applied.stopped.error) },
+					: { step: applied.stopped.step, lines: failureLines(applied.stopped.error) },
 			restartNeeded: [...applied.restartNeeded],
 			comparison,
 		};
@@ -246,7 +256,7 @@ function appliedHost(host: RolloutHost, more: readonly FailedPlugin[]): AppliedH
 		case "stopped":
 			return { kind: "stopped", host: host.host };
 		case "failed":
-			return { kind: "failed", host: host.host, lines: linesOf(host.error) };
+			return { kind: "failed", host: host.host, lines: failureLines(host.error) };
 	}
 }
 
