@@ -212,7 +212,7 @@ export function serveAgentTools(host: FacetHost<P4Principal>): void {
 						"What you can reach: things here and from above, and the workspaces you have a role in; " +
 						"showing a thing to the people viewing the session; renaming the session, a place or a thing; removing a " +
 						"place or a thing; archiving and restoring a place; moving a place or a thing to another place; asking " +
-						"people questions in this session and checking their status.",
+						"people questions, for a role or for a thing, and checking request status.",
 				},
 				tools: [
 					things(session),
@@ -525,19 +525,20 @@ export function makeableHere(here: Reference<typeof Workspace> | undefined, agen
 }
 
 /**
- * The `where` section: the session and the workspace right above it (its kind's last name part), or "in no workspace"
- * right below the root; then the make tools the model may use there (`makeable`), when there are some. None while its
- * `Locate` denies.
+ * The `where` section: the session and the workspace right above it by kind (its kind's last name part) and id, or "in
+ * no workspace" right below the root; then the make tools the model may use there (`makeable`), when there are some.
+ * None while its `Locate` denies. No names: a rename (a session's first, automatic one too) would change the leading
+ * prompt, a full cache miss on models that take no system message mid-conversation; the ids never change.
  */
 export function whereText(located: LocateAnswer, makeable: readonly string[]): string | undefined {
 	if (located.kind !== "ready") return undefined;
 	const { path } = located;
 	const session = path.at(-1)!;
 	const parent = path.at(-2);
-	const here = `You are in ${kindWord(session.kind)} "${session.name}" (${session.workspace})`;
+	const here = `You are in ${kindWord(session.kind)} ${session.workspace}`;
 	const at =
 		parent === undefined || path.length === 2
 			? `${here}, in no workspace: right below the root, which people see as Global.`
-			: `${here}, in ${kindWord(parent.kind)} "${parent.name}" (${parent.workspace}).`;
+			: `${here}, in ${kindWord(parent.kind)} ${parent.workspace}.`;
 	return makeable.length === 0 ? at : `${at} You may make things here with ${makeable.join(", ")}.`;
 }
