@@ -4,6 +4,7 @@ import {
 	and,
 	type ColumnsOf,
 	type Context,
+	checkValue,
 	type EpochMs,
 	epochNow,
 	epochPlus,
@@ -12,8 +13,11 @@ import {
 	gt,
 	inArray,
 	invalid,
+	isNull,
+	type KindName,
 	lt,
 	NO_TIME,
+	not,
 	obj,
 	type P4Principal,
 	type PartyKey,
@@ -21,39 +25,73 @@ import {
 	query,
 	type RowOf,
 	reportError,
+	type SessionId,
 	type Static,
 	type StoreSelf,
 	type Table,
 	type TableItem,
+	type ThingId,
 	type Tx,
 	uuidv7,
 	type WorkspaceId,
 } from "@earendil-works/p4/v1";
-import { NO_PERSON, NO_WORKSPACE, sourceKey } from "./contract.ts";
+import type { Asks } from "./access-rules.ts";
+import { MANUAL } from "./callers.ts";
+import { type Checks, offerCheck, shareCheck } from "./checks.ts";
+import type { RegisteredKind } from "./contract.server.ts";
+import { NO_PERSON, NO_WORKSPACE, type Party, partyKey, sourceKey } from "./contract.ts";
 import type { ListReads } from "./list-rows.ts";
 import { messages } from "./messages.ts";
 import {
 	publicRequestOutcome,
+	QuestionAnswer,
 	type RaisedRequest,
 	type RequestAnswer,
+	type RequestHead,
 	type RequestId,
 	RequestInboxFields,
+	type RequestOrigin,
 	type RequestOutcome,
 	ServerRequestFields,
+	type SessionRequestDelivery,
+	type SessionRequestDeliveryResult,
+	type SessionRequestPage,
+	type SessionRequestPageArgs,
+	type SessionRequestRaise,
+	type SessionRequestReceipt,
+	type SessionRequestRow,
 	type StoredRequestPage,
 	type StoredRequestView,
+	type ThingRequestTarget,
 } from "./request-contract.ts";
 import { REQUEST_RETENTION_MS, type RequestDeadline } from "./request-deadlines.ts";
+import type { RequestDeliveries } from "./request-delivery.ts";
+import { Question } from "./request-question.ts";
+import { AskRole, checkRoleRequestRung, RoleRequestAnswer, RoleRequestWhy, roleRequestPath } from "./request-role.ts";
 import type { RequestDecision, RequestResponse, RequestTally } from "./request-rules.ts";
-import { RequestAddressees, type RequestForms, Requests } from "./request-tables.ts";
+import { RequestAddressees, type RequestForms, Requests, RoleRequestInvocations } from "./request-tables.ts";
+import { ThingRequestAnswer, ThingRequestForm, type thingRequestKinds } from "./request-thing.ts";
+import { ThingRequest } from "./request-thing-input.ts";
 import type { RequestType } from "./request-type.ts";
 import { roleAt, type WalkStep } from "./role-at.ts";
+import type { RoleWrites } from "./role-rows.ts";
 import { type Rung, reaches } from "./rungs.ts";
 
 type RequestRow = RowOf<ColumnsOf<typeof Requests>>;
 type Recipient = RowOf<ColumnsOf<typeof RequestAddressees>>;
+type RoleInvocation = Omit<RowOf<ColumnsOf<typeof RoleRequestInvocations>>, "request">;
+type InterpretedRequest = {
+	readonly input: RequestRow["input"];
+	readonly rule: RequestRow["rule"];
+	readonly description: string;
+	readonly answers?: ReadonlyMap<PersonId, RequestAnswer["answer"]>;
+};
 const InboxArgs = obj(RequestInboxFields);
 type InboxArgs = Static<typeof InboxArgs>;
+type InboxCursor = Omit<InboxArgs, "closed">;
+type AnswerTurn =
+	| { readonly kind: "recorded"; readonly outcome: RequestOutcome | null }
+	| { readonly kind: "make"; readonly workspace: WorkspaceId; readonly answer: ThingRequestAnswer };
 const RaiseArgs = obj(ServerRequestFields);
 type RaiseArgs = Static<typeof RaiseArgs>;
 
@@ -61,25 +99,47 @@ type RaiseArgs = Static<typeof RaiseArgs>;
 export class RequestStore {
 	readonly #rows;
 	readonly #addressees;
+	readonly #roleInvocations;
 	readonly #forms;
 	readonly #reads;
 	readonly #types;
+	readonly #deliveries;
+	readonly #roleRequests;
+	readonly #thingKinds;
 
 	constructor(
 		self: StoreSelf<P4Principal>,
 		forms: Table<ColumnsOf<typeof RequestForms>, readonly ["type"]>,
 		reads: () => ListReads,
 		types: () => ReadonlyMap<string, TableItem<RequestType>>,
+		deliveries: RequestDeliveries,
+		roleRequests: { readonly checks: Checks; readonly roles: RoleWrites },
+		thingKinds: ReturnType<typeof thingRequestKinds>,
 	) {
 		this.#rows = self.table(Requests);
 		this.#addressees = self.table(RequestAddressees);
+		this.#roleInvocations = self.table(RoleRequestInvocations);
 		this.#forms = forms;
 		this.#reads = reads;
 		this.#types = types;
+		this.#deliveries = deliveries;
+		this.#roleRequests = roleRequests;
+		this.#thingKinds = thingKinds;
 	}
 
-	/** Raises a request without delivery, freezing its recipients and rule in the same commit. */
-	async raise(tx: Tx, { workspace, by, key, why, ...args }: RaiseArgs): Promise<RaisedRequest> {
+	/** Raises as a person or trusted server; the built-in Role and Make types need a worker. */
+	async raise(tx: Tx, args: RaiseArgs): Promise<RaisedRequest> {
+		if (args.type === AskRole.name) throw requestNotGiven();
+		if (args.type === ThingRequestForm.name) throw unavailableType();
+		return this.#raise(tx, args);
+	}
+
+	/** Freezes recipients and any worker origin in the same commit. */
+	async #raise(
+		tx: Tx,
+		{ workspace, by, key, why, ...args }: RaiseArgs,
+		origin?: RequestOrigin,
+	): Promise<RaisedRequest> {
 		const reads = this.#reads();
 		const path = reads.rules.walkOf(workspace);
 		if (path === undefined || path.length === 0)
@@ -90,7 +150,7 @@ export class RequestStore {
 			throw invalid("args", `things: the asker ${by.person} is no longer a person here`, {
 				message: messages.message("requestAskerUnavailable"),
 			});
-		const type = this.#types().get(args.type)?.value;
+		const type = this.#declaration(args.type);
 		const recorded = await tx.get(this.#forms, { type: args.type });
 		if (type === undefined || !requestFormAllows(type, recorded)) throw unavailableType();
 		if ((type.raisedBy === "people" && by.kind !== "person") || (type.raisedBy === "agents" && by.kind !== "agent"))
@@ -102,15 +162,38 @@ export class RequestStore {
 			});
 		const byKey = sourceKey(by);
 		if (key !== undefined) {
-			const matching = query(Requests)
-				.where((r) => and(eq(r.byKey, byKey), eq(r.type, type.name), eq(r.key, key), eq(r.workspace, workspace)))
-				.orderBy((r) => r.request, "desc");
-			for await (const existing of tx.rows(this.#rows, matching))
-				if (existing.origin === undefined) return { request: existing.request, status: existing.outcome ?? "open" };
+			const keyed = query(Requests).where((r) =>
+				and(eq(r.byKey, byKey), eq(r.type, type.name), eq(r.key, key), eq(r.workspace, workspace)),
+			);
+			const matching = (type === AskRole ? keyed.where((r) => eq(r.closedAt, NO_TIME)) : keyed).orderBy(
+				(r) => r.request,
+				"desc",
+			);
+			for await (const existing of tx.rows(this.#rows, matching)) {
+				const sameOrigin =
+					origin === undefined
+						? existing.origin === undefined
+						: existing.origin?.conversation === origin.conversation &&
+							existing.origin.toolCall === origin.toolCall;
+				if (!sameOrigin) continue;
+				if (type === AskRole) {
+					const at = epochNow();
+					if (existing.expiresAt <= at) {
+						// Close the old ask and start its replacement together, even if the deadline loop hasn't run.
+						const members = await this.#members(tx, existing.request);
+						this.#record(tx, existing, members, { request: existing.request, at, kind: "expired", answers: [] });
+						break;
+					}
+				}
+				return { request: existing.request, status: existing.outcome ?? "open" };
+			}
 		}
-		const input = type.inputAt(args.input);
+		// Freeze Make's kind/interface category only on a new raise, not on an invocation retry.
+		const target = type === ThingRequestForm ? this.#makeTarget(args.input) : undefined;
+		const input = type.inputAt(target ?? args.input);
 		const rule = type.ruleFor(input);
-		const recipients = recipientsOf(reads, workspace, path, type.atLeast, args.to);
+		const electorate = target === undefined ? undefined : this.#thingKinds.choices(target);
+		const recipients = recipientsOf(reads, workspace, path, type.atLeast, args.to, electorate);
 		if (recipients.length === 0)
 			throw invalid("args", "Nobody may answer this request.", { message: messages.message("requestNobody") });
 		if (rule.kind === "quorum" && rule.needs > recipients.length)
@@ -133,6 +216,7 @@ export class RequestStore {
 			by,
 			byKey,
 			key: key ?? "",
+			...(origin === undefined ? {} : { origin }),
 			rule,
 			atLeast: type.atLeast,
 			tally: type.tally,
@@ -146,6 +230,13 @@ export class RequestStore {
 		});
 		for (const person of recipients)
 			tx.put(this.#addressees, { request, person, eligible: true, closed: false, reply: null, revision: request });
+		if (by.kind === "agent" && origin?.toolCall !== undefined)
+			this.#deliveries.start(tx, by.session, {
+				kind: "raised",
+				request,
+				conversation: origin.conversation,
+				toolCall: origin.toolCall,
+			});
 		if (by.kind === "person" && !recipients.includes(by.person))
 			tx.put(this.#addressees, {
 				request,
@@ -156,6 +247,59 @@ export class RequestStore {
 				revision: request,
 			});
 		return { request, status: "open" };
+	}
+
+	/** All worker raises share the store's declaration, electorate, retry and persistence machinery. */
+	async raiseSession(
+		tx: Tx,
+		session: SessionId,
+		{ origin, invocation, workspace = session, ...ask }: Static<typeof SessionRequestRaise>,
+	): Promise<SessionRequestReceipt> {
+		if (this.#declaration(ask.type)?.workerRaise !== true) throw unavailableType();
+		const by = { kind: "agent", session } as const;
+		const retryKey = `worker-ask:${origin.conversation}:${invocation}:${origin.toolCall}`;
+		let key = retryKey;
+		let roleInvocation: RoleInvocation | undefined;
+		if (ask.type === AskRole.name) {
+			if (ask.to !== undefined) throw invalid("args", "A role request must use the workspace's Admins.");
+			if (checkValue(RoleRequestWhy, ask.why) !== undefined)
+				throw invalid("args", "A role request needs a reason of 1 to 500 characters.");
+			const { role } = AskRole.inputAt(ask.input) as Static<typeof AskRole.input>;
+			roleInvocation = { session, workspace, role, invocation: retryKey };
+			// An exact retry is a status read, not a new ask. In particular a successful grant may now satisfy the ask.
+			const match = await tx.get(this.#roleInvocations, roleInvocation);
+			if (match !== undefined) {
+				const { request, status } = await this.readSession(tx, session, match.request);
+				return { request, status };
+			}
+			const check = (asks: Asks) => {
+				roleRequestPath(asks, by, workspace);
+				checkRoleRequestRung(asks, by, { workspace, role });
+			};
+			check(this.#reads().rules);
+			this.#roleRequests.checks.put(tx, { structure: check });
+			// Only new invocations join by the coarser pending key, even from different conversations.
+			key = role;
+		}
+		const receipt = await this.#raise(
+			tx,
+			{ ...ask, workspace, by, key },
+			// Only Question uses today's conversation delivery. Other types are status-only for now.
+			ask.type === Question.name ? origin : undefined,
+		);
+		// Each invocation gets its own receipt, even when it joined a request another invocation created.
+		if (roleInvocation !== undefined) tx.put(this.#roleInvocations, { ...roleInvocation, request: receipt.request });
+		return { request: receipt.request, status: receipt.status === "open" ? "open" : receipt.status.kind };
+	}
+
+	/** Resolves a worker's Make target using the server's registry, never a caller-supplied category. */
+	#makeTarget(input: RaiseArgs["input"]): ThingRequestTarget {
+		if (checkValue(ThingRequest.input, input) !== undefined)
+			throw invalid("args", "A Make request must name a thing kind or interface.");
+		const { kind } = input as Static<typeof ThingRequest.input>;
+		const target = this.#thingKinds.target(kind);
+		if (target === undefined) throw invalid("args", `things: no thing kind or interface ${kind}`);
+		return target;
 	}
 
 	/** The indexed keys a Request admission follows, and the newest change to a person's Inbox. */
@@ -181,10 +325,7 @@ export class RequestStore {
 			),
 			requestHeads: self.queries(
 				this.#rows,
-				{
-					map: ({ workspace, byKey, atLeast }) => ({ workspace, byKey, atLeast }),
-					reads: ["workspace", "byKey", "atLeast"],
-				},
+				{ map: requestHeadOf, reads: ["workspace", "byKey", "atLeast", "type", "input", "version"] },
 				{ one: ({ request }: { request: RequestId }) => query(Requests).where((r) => eq(r.request, request)) },
 			),
 		};
@@ -200,17 +341,113 @@ export class RequestStore {
 		return view;
 	}
 
-	/** Replaces an eligible person's response and applies the frozen rule in the same commit. */
-	async respond(tx: Tx, request: RequestId, response: RequestResponse<unknown>): Promise<RequestOutcome | null> {
-		const { person } = response;
+	/** One request raised by this session, with the same status as in its history. */
+	async readSession(tx: Tx, session: SessionId, request: RequestId): Promise<SessionRequestRow> {
+		const row = await tx.get(this.#rows, { request });
+		if (row?.by.kind !== "agent" || row.by.session !== session) throw requestNotGiven();
+		return sessionRequestStatus(row);
+	}
+
+	/** Open requests by raise order and closed requests by settlement order, using the session index. */
+	async pageSession(
+		tx: Tx,
+		session: SessionId,
+		{ closed, after, limit }: Static<typeof SessionRequestPageArgs>,
+	): Promise<Static<typeof SessionRequestPage>> {
+		const scoped = query(Requests).where((r) => eq(r.session, session));
+		// Chord appends the request key to the closed order and carries both values in its cursor.
+		const ordered = closed
+			? scoped.where((r) => gt(r.closedAt, NO_TIME)).orderBy((r) => r.closedAt, "desc")
+			: scoped.where((r) => eq(r.closedAt, NO_TIME)).orderBy((r) => r.request, "desc");
+		const { items, next } = await tx.page(this.#rows, ordered, limit, after === undefined ? {} : { after });
+		return { rows: items.map(sessionRequestStatus), ...(next === undefined ? {} : { next }) };
+	}
+
+	/** Records an ordinary answer, or validates a Make answer before any kind hooks prepare it. */
+	async answer(tx: Tx, request: RequestId, person: PersonId, answer: unknown): Promise<AnswerTurn> {
+		const { row, at } = await this.#openForResponse(tx, request, person);
+		if (row.type !== ThingRequestForm.name)
+			return { kind: "recorded", outcome: await this.#respond(tx, row, at, { kind: "answer", person, answer }) };
+		const problem = checkValue(ThingRequestAnswer, answer);
+		if (problem !== undefined) throw invalid("args", `things: invalid Make answer at ${problem}`);
+		// This branch has checked the internal Make answer against its wire schema.
+		const choice = answer as ThingRequestAnswer;
+		this.#checkThingChoice(row, choice.kind);
+		return { kind: "make", workspace: row.workspace, answer: choice };
+	}
+
+	/** Settles only in the same transaction that writes the new thing. A losing Make throws and retires its preparation. */
+	async completeThing(tx: Tx, request: RequestId, person: PersonId, choice: ThingRequestAnswer, thing: ThingId) {
+		const { row, at } = await this.#openForResponse(tx, request, person);
+		this.#checkThingChoice(row, choice.kind);
+		const members = await this.#members(tx, request);
+		tx.check(() => {
+			// The kind registry and the clock can change while the write is still being staged.
+			if (row.expiresAt <= epochNow()) throw expiredRequest();
+			this.#checkThingChoice(row, choice.kind);
+		});
+		const value = { kind: choice.kind, name: choice.name };
+		const name = this.#reads().c.persons.get({ person })?.name ?? "Person";
+		const outcome = {
+			request,
+			at,
+			kind: "resolved",
+			result: { thing },
+			answers: [{ person, name, at, answer: value }],
+		} satisfies Extract<RequestOutcome, { kind: "resolved" }>;
+		tx.update(
+			this.#addressees,
+			{ request, person },
+			{ reply: { kind: "answer", value, version: ThingRequestForm.version }, respondedAt: at },
+		);
+		this.#record(tx, row, members, outcome);
+		return outcome;
+	}
+
+	/** Replaces an eligible person's decline and applies the frozen rule in the same commit. */
+	async decline(tx: Tx, request: RequestId, person: PersonId, why?: string): Promise<RequestOutcome | null> {
+		const { row, at } = await this.#openForResponse(tx, request, person);
+		if (row.type === ThingRequestForm.name) {
+			const head = requestHeadOf(row);
+			tx.check(() => {
+				if (row.expiresAt <= epochNow()) throw expiredRequest();
+				if (!this.mayRespond(head, person)) throw requestNotGiven();
+			});
+		}
+		return this.#respond(tx, row, at, { kind: "decline", person, ...(why === undefined ? {} : { why }) });
+	}
+
+	async #openForResponse(tx: Tx, request: RequestId, person: PersonId) {
 		const row = await tx.get(this.#rows, { request });
 		const member = await tx.get(this.#addressees, { request, person });
-		if (row === undefined || member?.eligible !== true || !mayAnswer(this.#reads(), row, person))
+		if (row === undefined || member?.eligible !== true || !this.mayRespond(requestHeadOf(row), person))
 			throw requestNotGiven();
 		const at = epochNow();
 		if (row.outcome !== null)
 			throw invalid("args", "This request is already settled.", { message: messages.message("requestSettled") });
 		if (row.expiresAt <= at) throw expiredRequest();
+		return { row, at };
+	}
+
+	#checkThingChoice(row: RequestRow, kind: KindName): void {
+		if (row.type !== ThingRequestForm.name || !this.#thingKinds.matches(thingTargetOf(row), kind))
+			throw invalid("args", `things: ${kind} does not match the requested thing kind or interface`);
+	}
+
+	/** Applies the live authority rule shared by admission, Inbox and response writes. */
+	mayRespond(head: RequestHead, person: PersonId, reads = this.#reads()): boolean {
+		if (head.make === undefined) return mayAnswer(reads, head, person);
+		return canMakeAny(reads, head.workspace, person, this.#thingKinds.choices(head.make));
+	}
+
+	async #respond(
+		tx: Tx,
+		row: RequestRow,
+		at: EpochMs,
+		response: RequestResponse<unknown>,
+	): Promise<RequestOutcome | null> {
+		const { request } = row;
+		const { person } = response;
 		const type = await this.#type(tx, row.type);
 		if (type === undefined) throw unavailableType();
 		const input = type.inputAt(row.input, row.version);
@@ -226,22 +463,76 @@ export class RequestStore {
 			item.person === person ? { ...item, reply, respondedAt: at } : item,
 		);
 		const tally = tallyOf(row, members, type, false);
-		const decision = type.decide(input, type.ruleAt(input, row.rule, row.version), tally);
+		const decision = decideRequest(type, row, input, tally);
 		const outcome = decision === undefined ? null : outcomeOf(request, at, decision, members, tally, this.#reads());
+		if (type === AskRole && row.by.kind === "agent") {
+			// The built-in declaration's answerAt checked this value against its role answer schema.
+			const grant = reply.kind === "answer" ? (reply.value as RoleRequestAnswer) : undefined;
+			await this.#respondToRole(tx, row, row.by, person, grant);
+		}
 		tx.update(this.#addressees, { request, person }, { reply, respondedAt: at });
-		this.#record(tx, request, members, outcome);
+		this.#record(tx, row, members, outcome);
 		return outcome;
+	}
+
+	async #respondToRole(
+		tx: Tx,
+		row: RequestRow,
+		agents: Extract<Party, { kind: "agent" }>,
+		person: PersonId,
+		grant: RoleRequestAnswer | undefined,
+	): Promise<void> {
+		const caller = { kind: "person", person } as const;
+		this.#roleRequests.checks.put(tx, {
+			structure: (asks) => {
+				if (!mayAnswer({ rules: asks }, row, person)) throw requestNotGiven();
+				if (row.expiresAt <= epochNow()) throw expiredRequest();
+				if (grant === undefined) return;
+				const { workspace } = grant;
+				const share = shareCheck({ workspace }, caller);
+				if (!share.allowed(asks)) throw share.refusal();
+				roleRequestPath(asks, agents, row.workspace);
+				if (workspace !== row.workspace) roleRequestPath(asks, agents, workspace);
+				const offer = offerCheck({ workspace, caller, party: agents });
+				if (!offer.allowed(asks)) throw offer.refusal();
+				checkRoleRequestRung(asks, agents, grant);
+			},
+		});
+		if (grant === undefined) return;
+		const { workspace, role } = grant;
+		// A role ask only changes the rung, not the plugin roles a Share holder already gave this party.
+		const extras = this.#reads().c.roles.get({ at: workspace, partyKey: partyKey(agents) })?.extras ?? [];
+		await this.#roleRequests.roles.put(tx, {
+			at: workspace,
+			party: agents,
+			role,
+			extras,
+			source: MANUAL,
+			by: caller,
+		});
 	}
 
 	/** The person who asked may withdraw an open request, or recover its existing outcome. */
 	async withdraw(tx: Tx, request: RequestId, person: PersonId): Promise<RequestOutcome> {
 		const row = await tx.get(this.#rows, { request });
 		if (row?.by.kind !== "person" || row.by.person !== person) throw requestNotGiven();
+		return this.#withdraw(tx, row);
+	}
+
+	/** Only the worker that asked a built-in Question can withdraw it on the worker surface. */
+	async withdrawSession(tx: Tx, session: SessionId, request: RequestId): Promise<SessionRequestReceipt> {
+		const row = await tx.get(this.#rows, { request });
+		if (row?.by.kind !== "agent" || row.by.session !== session || row.type !== Question.name) throw requestNotGiven();
+		return { request, status: (await this.#withdraw(tx, row)).kind };
+	}
+
+	async #withdraw(tx: Tx, row: RequestRow): Promise<RequestOutcome> {
 		if (row.outcome !== null) return row.outcome;
 		const at = epochNow();
 		if (row.expiresAt <= at) throw expiredRequest();
+		const { request } = row;
 		const outcome: RequestOutcome = { request, at, kind: "closed", why: "withdrawn" };
-		this.#record(tx, request, await this.#members(tx, request), outcome);
+		this.#record(tx, row, await this.#members(tx, request), outcome);
 		return outcome;
 	}
 
@@ -275,6 +566,7 @@ export class RequestStore {
 		if (deadline.kind === "purge") {
 			if (row.closedAt === NO_TIME || epochPlus(row.closedAt, REQUEST_RETENTION_MS) > at) return false;
 			tx.deleteWhere(this.#addressees, (r) => eq(r.request, row.request));
+			if (row.type === AskRole.name) tx.deleteWhere(this.#roleInvocations, (r) => eq(r.request, row.request));
 			tx.delete(this.#rows, { request: row.request });
 			return true;
 		}
@@ -288,7 +580,7 @@ export class RequestStore {
 				tally = tallyOf(row, members, type, true);
 				if (row.rule.kind === "custom") {
 					const input = type.inputAt(row.input, row.version);
-					decision = type.decide(input, type.ruleAt(input, row.rule, row.version), tally);
+					decision = type.decide(input, row.rule, tally);
 				}
 			} catch (error) {
 				reportError(`things: request ${row.request} could not migrate or resolve at expiry`, error, ctx);
@@ -300,7 +592,7 @@ export class RequestStore {
 			decision === undefined
 				? { request: row.request, at, kind: "expired", answers: settledAnswers(reads, members, tally) }
 				: outcomeOf(row.request, at, decision, members, tally, reads);
-		this.#record(tx, row.request, members, outcome);
+		this.#record(tx, row, members, outcome);
 		return false;
 	}
 
@@ -354,7 +646,7 @@ export class RequestStore {
 			} else if (count > 0 && row.rule.kind !== "first" && row.expiresAt > at) {
 				outcome = await this.#afterRemoval(tx, { ...row, removed: omitted }, survivors, at);
 			}
-			this.#record(tx, request, survivors, outcome);
+			this.#record(tx, row, survivors, outcome);
 		}
 	}
 
@@ -369,7 +661,7 @@ export class RequestStore {
 		try {
 			const input = type.inputAt(row.input, row.version);
 			const tally = tallyOf(row, members, type, false);
-			const decision = type.decide(input, type.ruleAt(input, row.rule, row.version), tally);
+			const decision = decideRequest(type, row, input, tally);
 			return decision === undefined ? null : outcomeOf(row.request, at, decision, members, tally, this.#reads());
 		} catch {
 			// An unreadable request still loses the removed people, even if it cannot settle from the surviving replies.
@@ -405,74 +697,115 @@ export class RequestStore {
 		const recipients = query(RequestAddressees).where((r) => and(eq(r.person, person), eq(r.closed, false)));
 		const now = epochNow();
 		let count = 0;
-		for await (const member of tx.rows(this.#addressees, recipients)) {
-			if (!member.eligible || member.reply !== null) continue;
-			const row = await tx.get(this.#rows, { request: member.request });
-			if (
-				row !== undefined &&
-				row.outcome === null &&
-				row.expiresAt > now &&
-				mayAnswer(this.#reads(), row, person)
-			) {
-				const type = await this.#type(tx, row.type);
-				if (type === undefined) continue;
-				// Replies to a request raised at this version cannot need migration.
-				const members = row.version < type.version ? await this.#members(tx, row.request) : undefined;
-				try {
-					type.ruleAt(type.inputAt(row.input, row.version), row.rule, row.version);
-					for (const { eligible, reply } of members ?? [])
-						if (eligible && reply?.kind === "answer") type.answerAt(reply.value, reply.version);
-					count++;
-				} catch {
-					// A request with an unreadable input, rule or reply is not actionable.
-				}
-			}
-		}
+		for await (const member of tx.rows(this.#addressees, recipients))
+			if ((await this.#actionable(tx, member, now)) !== undefined) count++;
 		return count;
 	}
 
+	/** Walks the open memberships until the page is full and another actionable request, if any, is found. */
+	async actionablePage(
+		tx: Tx,
+		person: PersonId,
+		{ after, limit }: InboxCursor,
+	): Promise<Static<typeof StoredRequestPage>> {
+		const recipients = query(RequestAddressees)
+			.where((r) =>
+				and(eq(r.person, person), eq(r.closed, false), ...(after === undefined ? [] : [lt(r.request, after)])),
+			)
+			.orderBy((r) => r.request, "desc");
+		const now = epochNow();
+		const rows: StoredRequestView[] = [];
+		for await (const member of tx.rows(this.#addressees, recipients)) {
+			const item = await this.#actionable(tx, member, now);
+			if (item === undefined) continue;
+			if (rows.length === limit) return { rows, next: rows.at(-1)!.request };
+			const { row, type, form } = item;
+			const members = (await this.#members(tx, row.request)).filter(({ eligible }) => eligible);
+			rows.push(this.#project(row, member, members, type, form, now));
+		}
+		return { rows };
+	}
+
+	async #actionable(tx: Tx, member: Recipient, now: EpochMs) {
+		if (!member.eligible || member.reply !== null) return undefined;
+		const row = await tx.get(this.#rows, { request: member.request });
+		if (
+			row === undefined ||
+			row.outcome !== null ||
+			row.expiresAt <= now ||
+			!this.mayRespond(requestHeadOf(row), member.person)
+		)
+			return undefined;
+		const type = await this.#type(tx, row.type);
+		if (type === undefined) return undefined;
+		// Every saved reply is stamped in the same write. Only candidates from an older form need their replies checked.
+		const form = await interpretRequest(row, type, () =>
+			tx.rows(
+				this.#addressees,
+				query(RequestAddressees).where((r) =>
+					and(eq(r.request, row.request), eq(r.eligible, true), not(isNull(r.respondedAt))),
+				),
+			),
+		);
+		return form === undefined ? undefined : { row, type, form };
+	}
+
+	#declaration(name: string): RequestType | undefined {
+		if (name === AskRole.name) return AskRole;
+		if (name === ThingRequestForm.name) return ThingRequestForm;
+		return this.#types().get(name)?.value;
+	}
+
 	async #type(tx: Tx, name: string): Promise<RequestType | undefined> {
-		const type = this.#types().get(name)?.value;
+		const type = this.#declaration(name);
 		if (type === undefined) return undefined;
 		return requestFormAllows(type, await tx.get(this.#forms, { type: name })) ? type : undefined;
 	}
 
 	async #view(tx: Tx, row: RequestRow, member: Recipient): Promise<StoredRequestView | undefined> {
 		const { person } = member;
+		const requester = row.by.kind === "person" && row.by.person === person;
+		if (!member.eligible && !requester && row.outcome?.kind !== "closed") {
+			const { rules } = this.#reads();
+			if (!rules.presentAt(row.workspace, rules.who({ kind: "person", person }))) return undefined;
+		}
+
+		const type = await this.#type(tx, row.type);
+		const members = (await this.#members(tx, row.request)).filter(({ eligible }) => eligible);
+		const form = await interpretRequest(row, type, () => members);
+		return this.#project(row, member, members, type, form, epochNow());
+	}
+
+	#project(
+		row: RequestRow,
+		member: Recipient,
+		members: readonly Recipient[],
+		type: RequestType | undefined,
+		form: InterpretedRequest | undefined,
+		now: EpochMs,
+	): StoredRequestView {
+		const { person } = member;
 		const reads = this.#reads();
 		const who = reads.rules.who({ kind: "person", person });
 		const requester = row.by.kind === "person" && row.by.person === person;
 		const seesPlace = reads.rules.presentAt(row.workspace, who);
-		if (!member.eligible && !requester && !seesPlace && row.outcome?.kind !== "closed") return undefined;
-
-		const type = await this.#type(tx, row.type);
-		const members = (await this.#members(tx, row.request)).filter(({ eligible }) => eligible);
-		let input = row.input;
-		let rule = row.rule;
-		let description = row.type;
-		let available = false;
-		let answers: RequestAnswer[] | undefined;
-		if (type !== undefined) {
-			try {
-				const current = type.inputAt(row.input, row.version);
-				const currentRule = type.ruleAt(current, row.rule, row.version);
-				const described = type.describeInput(current);
-				answers = answersOf(reads, members, type);
-				input = current;
-				rule = currentRule;
-				description = described;
-				available = true;
-			} catch {
-				// A failed migration leaves the stored values readable under their original visibility policy.
-			}
-		}
-		answers ??= answersOf(reads, members);
+		const available = form !== undefined;
+		const answers = answersOf(reads, members, form?.answers);
 		const youAnswered = member.reply !== null;
-		const publicTally =
+		let publicTally =
 			requester ||
 			(member.eligible &&
 				(row.closedAt !== NO_TIME || row.tally === "always" || (row.tally === "after-answer" && youAnswered)));
-		const open = row.outcome === null && row.expiresAt > epochNow();
+		if (row.type === AskRole.name && row.outcome?.kind === "resolved") {
+			const { result } = row.outcome;
+			// An Admin of the asked place need not have Share where another Admin granted the role.
+			publicTally &&=
+				checkValue(RoleRequestAnswer, result) === undefined &&
+				shareCheck({ workspace: (result as RoleRequestAnswer).workspace }, { kind: "person", person }).allowed(
+					reads.rules,
+				);
+		}
+		const open = row.outcome === null && row.expiresAt > now;
 		const outcome =
 			row.outcome === null
 				? null
@@ -510,25 +843,27 @@ export class RequestStore {
 							: `${sessionLine.name}'s agent`
 						: "Plugin",
 			why: row.why,
-			input,
-			description,
+			input: form === undefined ? row.input : form.input,
+			description: form?.description ?? row.type,
 			...(type?.title === undefined ? {} : { title: type.title }),
 			...(type?.waiting === undefined ? {} : { waiting: type.waiting }),
-			rule,
+			rule: form?.rule ?? row.rule,
 			atLeast: row.atLeast,
 			raisedAt: row.raisedAt,
 			expiresAt: row.expiresAt,
 			eligible: members.length + (row.removed ?? 0),
 			answered: members.filter(({ reply }) => reply?.kind === "answer").length,
 			declined: members.filter(({ reply }) => reply?.kind === "decline").length,
-			canAnswer: member.eligible && available && open && mayAnswer(reads, row, person),
+			canAnswer: member.eligible && available && open && this.mayRespond(requestHeadOf(row), person, reads),
 			canWithdraw: requester && open,
 			outcome,
 			...(row.delivery === undefined ? {} : { delivery: row.delivery }),
 			available,
 			youAnswered,
 			youDeclined: member.reply?.kind === "decline",
-			...(own === undefined || member.reply?.kind !== "answer" ? {} : { yourAnswer: own.answer }),
+			...(own === undefined || member.reply?.kind !== "answer" || (row.type === AskRole.name && !publicTally)
+				? {}
+				: { yourAnswer: own.answer }),
 			...(publicTally ? { answers } : {}),
 			...(session === undefined || sessionLine === undefined ? {} : { askingSession: session }),
 			...(session === undefined || sessionLine === undefined || row.origin === undefined
@@ -555,12 +890,82 @@ export class RequestStore {
 		return members;
 	}
 
-	#record(tx: Tx, request: RequestId, members: readonly Recipient[], outcome: RequestOutcome | null): void {
+	/** Whether a delivery still needs an acknowledgement and its request is retained. */
+	async deliveryPending(tx: Tx, request: RequestId, kind: SessionRequestDelivery["kind"]): Promise<boolean> {
+		const row = await tx.get(this.#rows, { request });
+		return row !== undefined && (kind === "raised" ? row.entry === undefined : row.delivery === "pending");
+	}
+
+	/** Records a stored request entry's anchor or the settled reply's disposition, independently of one another. */
+	async acknowledgeDelivery(
+		tx: Tx,
+		delivery: SessionRequestDelivery,
+		result: SessionRequestDeliveryResult,
+	): Promise<void> {
+		const { request, kind } = delivery;
+		if (!(await this.deliveryPending(tx, request, kind))) return;
 		const revision = uuidv7();
-		tx.update(this.#rows, { request }, outcome === null ? { revision } : { outcome, closedAt: outcome.at, revision });
+		if (kind === "raised") {
+			if (result.kind === "gone") return;
+			tx.update(
+				this.#rows,
+				{ request },
+				{
+					entry: result.entry,
+					...(result.ancestors === undefined ? {} : { ancestors: result.ancestors }),
+					revision,
+				},
+			);
+		} else tx.update(this.#rows, { request }, { delivery: result.kind, revision });
+		tx.updateWhere(this.#addressees, (r) => eq(r.request, request), { revision });
+	}
+
+	#record(tx: Tx, row: RequestRow, members: readonly Recipient[], outcome: RequestOutcome | null): void {
+		const { request } = row;
+		const revision = uuidv7();
+		const asking = outcome !== null && row.outcome === null ? ordinaryOrigin(row) : undefined;
+		// A session's departure closes its requests without leaving an input that would run on restore.
+		const target = outcome?.kind === "closed" && outcome.why === "asker-gone" ? undefined : asking;
+		if (target !== undefined && outcome !== null) {
+			const { session, ...origin } = target;
+			const answer = outcome.kind === "resolved" ? outcome.answers[0]?.answer : undefined;
+			// Use only the built-in Question's checked answer, never the rule's generic result.
+			const accepted =
+				checkValue(QuestionAnswer, answer) === undefined ? (answer as Static<typeof QuestionAnswer>) : undefined;
+			this.#deliveries.start(tx, session, {
+				...origin,
+				kind: "settled",
+				request,
+				status: outcome.kind,
+				...(accepted === undefined ? {} : { answer: { text: accepted.text } }),
+			});
+		}
+		tx.update(
+			this.#rows,
+			{ request },
+			outcome === null
+				? { revision }
+				: {
+						outcome,
+						closedAt: outcome.at,
+						revision,
+						...(target === undefined ? {} : { delivery: "pending" as const }),
+					},
+		);
 		for (const { person } of members)
 			tx.update(this.#addressees, { request, person }, outcome === null ? { revision } : { closed: true, revision });
 	}
+}
+
+/** Ordinary worker Questions have a conversation and call, without a parked task. */
+function ordinaryOrigin({ by, origin, type }: RequestRow) {
+	return by.kind === "agent" &&
+		type === Question.name &&
+		origin?.toolCall !== undefined &&
+		origin.task === undefined &&
+		origin.operation === undefined
+		? { session: by.session, conversation: origin.conversation, toolCall: origin.toolCall }
+		: undefined;
 }
 
 /** The type can follow the last accepted form without a downgrade or an unversioned schema change. */
@@ -575,6 +980,7 @@ function recipientsOf(
 	path: readonly WalkStep[],
 	atLeast: Rung,
 	to: readonly PersonId[] | undefined,
+	choices?: readonly RegisteredKind[],
 ): PersonId[] {
 	const candidates = new Set(to);
 	if (to === undefined) {
@@ -597,16 +1003,53 @@ function recipientsOf(
 	const fallback: PersonId[] = [];
 	for (const person of candidates) {
 		const known = reads.c.persons.get({ person });
-		if (known === undefined || !mayAnswer(reads, { workspace, atLeast }, person)) {
+		if (
+			known === undefined ||
+			!(choices === undefined
+				? mayAnswer(reads, { workspace, atLeast }, person)
+				: canMakeAny(reads, workspace, person, choices))
+		) {
 			if (to !== undefined) throw refusedRecipients();
 			continue;
 		}
 		const ownerFallback =
-			known.owner === 1 && !ordinaryOwner(reads, path, person, to === undefined ? atLeast : undefined);
+			known.owner === 1 && !ordinaryRecipientOwner(reads, workspace, path, person, to, atLeast, choices);
 		(ownerFallback ? fallback : ordinary).push(person);
 	}
 	if (ordinary.length > 0 && fallback.length > 0 && to !== undefined) throw refusedRecipients();
 	return ordinary.length > 0 ? ordinary : fallback;
+}
+
+function ordinaryRecipientOwner(
+	reads: ListReads,
+	workspace: WorkspaceId,
+	path: readonly WalkStep[],
+	person: PersonId,
+	to: readonly PersonId[] | undefined,
+	atLeast: Rung,
+	choices: readonly RegisteredKind[] | undefined,
+): boolean {
+	if (choices === undefined || to !== undefined)
+		return ordinaryOwner(reads, path, person, to === undefined ? atLeast : undefined);
+	const { rules } = reads;
+	const who = rules.who({ kind: "person", person });
+	return choices.some(
+		({ name, make }) =>
+			make !== undefined &&
+			rules.makeRefusal(workspace, who, name) === undefined &&
+			ordinaryOwner(reads, path, person, make.atLeast.people),
+	);
+}
+
+function canMakeAny(
+	reads: ListReads,
+	workspace: WorkspaceId,
+	person: PersonId,
+	choices: readonly RegisteredKind[],
+): boolean {
+	const { rules } = reads;
+	const who = rules.who({ kind: "person", person });
+	return choices.some(({ name }) => rules.makeRefusal(workspace, who, name) === undefined);
 }
 
 /** Whether to include an owner on their own or group's role rows, rather than as an owner fallback. */
@@ -640,8 +1083,32 @@ function refusedRecipients() {
 	});
 }
 
+function requestHeadOf(
+	row: Pick<RequestRow, "workspace" | "byKey" | "atLeast" | "type" | "input" | "version">,
+): RequestHead {
+	const { workspace, byKey, atLeast } = row;
+	return { workspace, byKey, atLeast, ...(row.type === ThingRequestForm.name ? { make: thingTargetOf(row) } : {}) };
+}
+
+function thingTargetOf(row: Pick<RequestRow, "input" | "version">): ThingRequestTarget {
+	// The built-in schema checks the stored request at its version.
+	return ThingRequestForm.inputAt(row.input, row.version) as ThingRequestTarget;
+}
+
 function requestNotGiven() {
 	return forbidden("things: the request is not given to this caller", { message: messages.message("notGiven") });
+}
+
+/** Selects only status and dates. The kind of a closed outcome is safe to show by itself. */
+function sessionRequestStatus({ request, type, outcome, raisedAt, expiresAt }: RequestRow): SessionRequestRow {
+	return {
+		request,
+		type,
+		status: outcome?.kind ?? "open",
+		raisedAt,
+		expiresAt,
+		...(outcome === null ? {} : { closedAt: outcome.at }),
+	};
 }
 
 function unavailableType() {
@@ -653,8 +1120,12 @@ function expiredRequest() {
 }
 
 /** Whether a frozen rung is still held by a person at the workspace. */
-export function mayAnswer(reads: ListReads, row: Pick<RequestRow, "workspace" | "atLeast">, person: PersonId): boolean {
-	const role = reads.rules.roleAt(reads.rules.who({ kind: "person", person }), row.workspace).role;
+export function mayAnswer(
+	{ rules }: { readonly rules: Pick<Asks, "roleAt" | "who"> },
+	row: Pick<RequestRow, "workspace" | "atLeast">,
+	person: PersonId,
+): boolean {
+	const role = rules.roleAt(rules.who({ kind: "person", person }), row.workspace).role;
 	return role !== "none" && reaches(role, row.atLeast);
 }
 
@@ -730,22 +1201,62 @@ function forgetResponses(outcome: RequestOutcome, removed: ReadonlySet<PersonId>
 	return null;
 }
 
-function answersOf(reads: ListReads, members: readonly Recipient[], type?: RequestType): RequestAnswer[] {
-	return members.flatMap(({ person, reply, respondedAt }) =>
-		reply === null
-			? []
-			: [
-					{
-						person,
-						name: reads.c.persons.get({ person })?.name ?? "Person",
-						...(respondedAt === undefined ? {} : { at: respondedAt }),
-						answer:
-							reply.kind === "decline"
-								? null
-								: type === undefined
-									? reply.value
-									: type.answerAt(reply.value, reply.version),
-					},
-				],
-	);
+/** Use the frozen rule to settle. The declaration checks and invokes a custom resolver in the same call. */
+function decideRequest(type: RequestType, row: RequestRow, input: RequestRow["input"], tally: RequestTally) {
+	const rule = row.rule.kind === "custom" ? row.rule : type.ruleAt(input, row.rule, row.version);
+	return type.decide(input, rule, tally);
+}
+
+/** Compatibility is checked without projecting names, outcomes or the asker's conversation. */
+async function interpretRequest(
+	row: RequestRow,
+	type: RequestType | undefined,
+	replies: () => AsyncIterable<Recipient> | readonly Recipient[],
+): Promise<InterpretedRequest | undefined> {
+	if (type === undefined) return undefined;
+	let form: InterpretedRequest;
+	try {
+		const input = type.inputAt(row.input, row.version);
+		// A historical custom outcome remains readable after the function that decided it goes away.
+		const rule =
+			row.outcome !== null && row.rule.kind === "custom" ? row.rule : type.ruleAt(input, row.rule, row.version);
+		form = { input, rule, description: type.describeInput(input) };
+	} catch {
+		// An unreadable form leaves the stored values under their original visibility policy.
+		return undefined;
+	}
+	if (row.version === type.version) return form;
+	let answers: Map<PersonId, RequestAnswer["answer"]> | undefined;
+	for await (const { person, reply } of replies()) {
+		if (reply?.kind !== "answer" || reply.version === type.version) continue;
+		try {
+			const answer = type.answerAt(reply.value, reply.version);
+			if (answer !== reply.value) {
+				answers ??= new Map();
+				answers.set(person, answer);
+			}
+		} catch {
+			return undefined;
+		}
+	}
+	return answers === undefined ? form : { ...form, answers };
+}
+
+function answersOf(
+	reads: ListReads,
+	members: readonly Recipient[],
+	interpreted?: ReadonlyMap<PersonId, RequestAnswer["answer"]>,
+): RequestAnswer[] {
+	return members.flatMap(({ person, reply, respondedAt }) => {
+		if (reply === null) return [];
+		const answer = interpreted?.get(person);
+		return [
+			{
+				person,
+				name: reads.c.persons.get({ person })?.name ?? "Person",
+				...(respondedAt === undefined ? {} : { at: respondedAt }),
+				answer: reply.kind === "decline" ? null : answer === undefined ? reply.value : answer,
+			},
+		];
+	});
 }

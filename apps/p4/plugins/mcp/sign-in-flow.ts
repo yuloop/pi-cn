@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/p4/v1";
 import type { MachineFetch } from "@earendil-works/p4/v1/environments";
 import {
+	type Block,
 	completeMcpSignIn,
 	listenForLoopbackSignIn,
 	type McpOAuthServerStore,
@@ -37,6 +38,7 @@ import {
 	type CredentialInteraction,
 	OAUTH_CALLBACK_PATH,
 	type OAuthReturnHandler,
+	returnPageHtml,
 } from "@earendil-works/p4/v1/server/auth";
 import { type MachineKeep, machineFetch } from "@earendil-works/p4/v1/server/environments";
 import { type Challenge, McpConnection } from "./connection.ts";
@@ -113,7 +115,7 @@ export function mcpSignInFlow(returns: () => OAuthReturnHandler | undefined): Cr
 const STOPPED = "The server changed, or device policy held it back, while you were signing in. Sign in again.";
 
 /** Why a sign-in doesn't start for a server judged `block`: being changed, or held back by device policy. */
-function blockedSignIn(block: NonNullable<ReturnType<typeof runBlock>>): string {
+function blockedSignIn(block: Block): string {
 	return block.reason === "checking"
 		? "The server is being changed. Sign in again in a moment."
 		: "Device policy doesn't let this server be reached now.";
@@ -220,7 +222,13 @@ async function signIn(
 ) {
 	const store = memoryStore();
 	const client = { serverUrl: url, store, settings: {}, ...PI_CLIENT };
-	const target = https ?? (await listenForLoopbackSignIn(client));
+	const target =
+		https ??
+		(await listenForLoopbackSignIn({
+			...client,
+			// The server's own words in a failed return stay out, as on Auth's callback.
+			renderPage: (page) => returnPageHtml(page.ok ? "received" : "failed"),
+		}));
 	try {
 		const options = { ...client, challenge, redirectUrl: target.redirectUrl, signal: interaction.signal, fetch };
 		const start = await startMcpSignIn(options);
