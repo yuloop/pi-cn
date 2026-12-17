@@ -14,6 +14,7 @@
 import {
 	type Caller,
 	type Ctx,
+	callerKeyOf,
 	constant,
 	type FacetHost,
 	invalid,
@@ -26,11 +27,12 @@ import {
 	type Watchable,
 } from "@earendil-works/p4/v1";
 import { type AttemptId, type FlowName, flowOf } from "@earendil-works/p4/v1/auth";
-import { callerKey, OwnerAccess, thingServer } from "@earendil-works/p4/v1/server";
+import { OwnerAccess, thingServer } from "@earendil-works/p4/v1/server";
 import { schemaProblem } from "./check-config.ts";
 import { parseConfigValue, variablesOf } from "./config-value.ts";
 import type { ModelProviderType } from "./contract.server.ts";
 import {
+	COMPATIBLE_NAME,
 	COMPATIBLE_TYPE,
 	CompatibleKind,
 	type ConfigRevision,
@@ -191,7 +193,7 @@ function providerMembers(
 			const before = checked(await account.bound({ model }, ctx), provider, model, revision);
 			// The configuration the definition was composed from binds the key's resolution.
 			try {
-				const auth = await store.request({ provider, model, revision: before.setup }, ctx);
+				const auth = await store.request({ provider, model, revision: before.setup, modelRevision: revision }, ctx);
 				checked(await account.bound({ model }, ctx), provider, model, revision);
 				return auth;
 			} catch (error) {
@@ -199,10 +201,11 @@ function providerMembers(
 			}
 			// The configuration moved during the resolution (a new key, a header): a model whose definition is still the
 			// one the request was built from is resolved once more from the configuration now; one whose definition moved
-			// is `stale` (the worker takes the new definition).
+			// (in the configuration or its catalog alone) is `stale` (the worker takes the new definition).
+			checked(await account.bound({ model }, ctx), provider, model, revision);
 			await until(setup, (now) => setupRevision(now) !== before.setup, ctx);
 			const now = checked(await account.bound({ model }, ctx), provider, model, revision);
-			const auth = await store.request({ provider, model, revision: now.setup }, ctx);
+			const auth = await store.request({ provider, model, revision: now.setup, modelRevision: revision }, ctx);
 			checked(await account.bound({ model }, ctx), provider, model, revision);
 			return auth;
 		},
@@ -243,7 +246,7 @@ function providerMembers(
 }
 
 /** The compatible kind's pi-ai provider id and the name everyone let in sees: a stable label, never its address. */
-const COMPATIBLE: ProviderOf = { providerType: COMPATIBLE_TYPE, name: "Compatible endpoint" };
+const COMPATIBLE: ProviderOf = { providerType: COMPATIBLE_TYPE, name: COMPATIBLE_NAME };
 
 /** A compatible endpoint's models have no live catalog: nothing to refresh. Never changed. */
 const NO_CATALOG: ModelsRefreshedAt = { kind: "none" };
@@ -330,9 +333,7 @@ function personOf(by: By, flow: FlowName): PersonId {
 /** Whether `caller` is one of the Pi's owners now: a person with the owner flag; an agent or the server never is. */
 async function isOwner(caller: Caller, ctx: Ctx<P4Principal>): Promise<boolean> {
 	if (caller.kind !== "person") return false;
-	// A caller key reads the person's id alone (the name is no part of it).
-	const key = callerKey({ kind: "person", person: caller.person, name: "" });
-	return (await ctx.get(OwnerAccess, { callerKey: key })).owner.value;
+	return (await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) })).owner.value;
 }
 
 /**

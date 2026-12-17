@@ -25,6 +25,14 @@ plugins/<plugin>/     a folder of a repository (the built-ins: apps/p4/plugins/,
 ```
 
 `server.ts` runs once per Pi as trusted code, `web.tsx` per tab as the person, `worker.ts` per session as its agent.
+A plugin that fails is left out and reported; only a required one stops the start: the six built-ins the base can't
+run without, and a third party's only when the device policy requires it or a required plugin requires it (target
+§21, "Required plugins").
+
+Where plugins come from: Pi's shipped plugins, the device policy's sources (each of their plugins required), the
+owner's sources (`pi.json`'s and the app's), and the owner's two plugin folders (the Pi's own, then the family's
+`~/.config/pi/plugins`). The device policy may leave out the owner's folders (`ownFolder: false`), limit the owner's
+sources (`allowSources`), require plugins by name and deny them (target §28, "The device policy's plugins section").
 
 - Each facet is `export default defineFacet((host, self) => { … })`, found by file name; nothing registers a plugin.
   `plugin()` makes the names, and the facets register what they serve with `defineFacet` and the things layer's
@@ -85,9 +93,11 @@ folder name the Pi's own folder has too (Chord shadows it: shadowed by the Pi's 
 folder's path; its manifest read for its row, claiming no name); every signed-in person reads a
 chosen plugin's title and description by name (`PluginInfo`). When the files can't be read (out of descriptors), the
 start fails ("p4: the plugins could not be read: …") and an apply is refused before anything loads, its change kept for
-the next apply. Until the manifest's rules exclude them in the selection's hook ([ERNDL-1838 Plugin
-manifest](https://linear.app/earendil/issue/ERNDL-1838), its step 2), refused and shadowed folders still load, but for a
-folder claiming a name turned off, which never runs.
+the next apply. A refused or shadowed folder is excluded in the selection's hook: listed, never built or run on any
+host (one that ran before shows "refused · still running" until an Apply removes it). A refused folder of a root
+required as a whole but Pi's own (a test's tested root, an admin's folder of repositories) fails the start, naming it;
+a refused one of Pi's own plugins is judged by its name with the required set (a required plugin refused fails the
+start, any other is excluded).
 
 **Layouts.** A plugin root holds repositories (Chord's `plugin-authoring.md`, "Layout"); Chord names each plugin by
 its folder's path in the root (the Plugins tab shows it) and reads a repository's plugins from its `package.json`:
@@ -600,6 +610,32 @@ sees.
 **Reload:** what survives is in tables and documents; writables start over. Reload every facet you touch while in
 use (a list open, a worker running), in a test.
 
+**An apply leaves nothing of the old code.** An apply replaces a plugin's facets while the page, the server and the
+workers run on; the old generation is collected once nothing reaches any of it, and one closure of it kept anywhere
+keeps its whole script (every module-level value of it). The bar: after an apply, at most the current generation and
+the one before it are alive; anything older, or anything growing, is a leak. The platform lets go of what it holds by
+itself: registries and their contributions, references and contracts, the language, page state and what Chord's and
+p4's hooks keep. On the page it also mounts the whole UI anew at each apply's end ([page.md](page.md), "A plugin
+apply: the page mounted anew"), so what components keep (memoized props, callbacks, refs, a first render's closure,
+another plugin's entry passed down) goes with them; how a component reads another plugin's entries is a question of
+showing the current one, not of memory. What is left to your code is what it starts outside them:
+- **Page:** what you register on `window`, `document` or another long-lived object (a listener, an observer) and every
+  timer or frame is started in an effect and removed in that effect's cleanup.
+- **Server and worker:** timers, listeners and globals are tied to an attempt: opened by `self.open(start, stop)` (closed
+  at the attempt's end) or stopped at its `ctx`'s abort (`self.onLive`), never left running past it.
+  - Another plugin's registry value is read at its use (`.value` at the call), never kept beyond it: an `observe(...)`
+    answers the value at its start beside `detach`; keep `detach`, not the value. The remount covers only the page,
+    and a long-lived object keeping that first value keeps the contributing plugin's first generation for good.
+- **Everywhere:** nothing at a facet's module level that never stops (a listener, a timer, a hold, a subscription,
+  a global registration that can't be undone, a `customElements.define`): the module runs once per generation and
+  nothing stops what it started. Heavyweight resources (a socket, a worker, a blob URL) are released explicitly.
+
+The check is the hot-swap probe, `hotSwapProbe` from `/v1/testing` ([testing.md](testing.md), "Hot swap"): it
+applies your plugin's facets anew and names what keeps a generation that should be gone. A case of your own can do the
+same: a token in the facet script's scope held by a `WeakRef` (any closure of that generation kept keeps it), collected
+after the apply (in a page, DevTools' `HeapProfiler.collectGarbage`), as `plugins/chrome/test/entry-scrollers-swap.test.ts`
+does.
+
 **State is read-only.** Values handed to Chord (state, admissions, params, arguments, results) and values read from
 it are shared and immutable by contract (nothing enforces it): never change one, never copy one to protect it; make a
 new one, as Chord compares by identity. Change things through methods; the accepted change comes back as state. A page
@@ -703,6 +739,36 @@ await ctx.get(Workspace, { workspace: "w1" });
 // right: the key function, and a test's ids from `/v1/testing`
 held.line(partyKey({ kind: "person", person: ann.person }));
 await ctx.get(Workspace, { workspace: ids.workspace("w1") });
+```
+
+Old code kept after an apply (§7, "An apply leaves nothing of the old code"):
+
+```tsx
+// A listener started at a facet's top: once per generation, and nothing stops it
+window.addEventListener("message", onMessage);
+// right: in an effect, removed in its cleanup
+useEffect(() => {
+	window.addEventListener("message", onMessage);
+	return () => window.removeEventListener("message", onMessage);
+}, []);
+
+// A timer in an effect with no cleanup: it runs on after the page mounts anew at the apply's end
+useEffect(() => void setInterval(poll, 5_000), []);
+// right
+useEffect(() => {
+	const timer = setInterval(poll, 5_000);
+	return () => clearInterval(timer);
+}, []);
+```
+
+```ts
+// A server facet's timer at module level: every generation's keeps running, and keeps its script
+setInterval(sweep, 60_000);
+// right: opened by an attempt (`contribute`'s or an object's `self`), closed at its end
+self.open(
+	async () => setInterval(sweep, 60_000),
+	(timer) => clearInterval(timer),
+);
 ```
 
 On the page, a hook of your own that answers an object literal made in render, or a context's value made so, is a

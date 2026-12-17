@@ -11,9 +11,11 @@
 // The window's own UUID is in its value because SwiftUI brings forward a window that already has the value `openWindow`
 // is given (same page: "If a window with a binding to the same value … already appears … the system brings the existing
 // window to the front"), and a Pi may have several windows. Switching the window's Pi changes `pi` only. The window
-// remembers, in memory, the last route it showed of each Pi: switching back loads it. It tells the app's open windows
-// (OpenWindows.swift) its value while it is open, and its Pi and its page to the menu bar's commands while it is in
-// front (`windowPi`, `windowPage`).
+// remembers, in memory, the last route it showed of each Pi: switching back loads it. A window whose Pi the directory
+// finds under another identity takes that one: a Radius Pi This Mac lists (PiDirectory.swift) is the local Pi, its
+// value rewritten to the local identity, which restoration then stores. It tells the app's open windows
+// (OpenWindows.swift) its value while it is open, and its Pi and its page to the menu bar's commands while it is in front
+// (`windowPi`, `windowPage`).
 
 import SwiftUI
 
@@ -42,6 +44,8 @@ public struct PiWindow: View {
 	@State private var windowPage = WindowPage()
 	/// The app's open windows (the app gives them), if any.
 	@Environment(OpenWindows.self) private var windows: OpenWindows?
+	/// The app's directory of Pis (the app gives it), if any.
+	@Environment(PiDirectory.self) private var directory: PiDirectory?
 	@Environment(\.openWindow) private var openWindow
 
 	/// The window whose value is `value`.
@@ -56,13 +60,18 @@ public struct PiWindow: View {
 			.toolbar { WindowToolbar(windowPage: windowPage, value: $value) }
 			.toolbar(removing: .title)
 			.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-			// A Pi of this Mac is named by its identity: the window follows no listing for it.
-			.navigationTitle(Text(verbatim: value.pi.name))
+			// A Pi of this Mac is named by its identity, a Radius Pi by its listing while the directory has it.
+			.navigationTitle(Text(verbatim: directory?.pi(value.pi)?.name ?? value.pi.name))
 			.focusedSceneValue(\.windowPi, value.pi)
 			.focusedSceneValue(\.windowPage, windowPage)
 			.historyMoves(of: windowPage)
 			.pageReload(of: windowPage)
 			.environment(\.openPi, windows.map { OpenPiAction(openWindow: openWindow, windows: $0) })
+			// A Pi known on this Mac and to Radius is this Mac's: a window on its Radius identity (restored, say) takes the
+			// local one, so its switcher, its start, its cover and its routes are those of a window opened on it.
+			.onChange(of: directory?.pi(value.pi)?.id, initial: true) { _, found in
+				if let found, found != value.pi { value.pi = found }
+			}
 			.onAppear { windows?.show(value) }
 			.onChange(of: value) { windows?.show(value) }
 			.onDisappear { windows?.close(value) }

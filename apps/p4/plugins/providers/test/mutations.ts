@@ -73,8 +73,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "OpenRouter's list is built from the shipped models' time while no pi.dev catalog is in use",
 		file: `${P}/provider-catalog.ts`,
-		find: "const NO_REMOTE: RemoteModels = { models: [], catalogAt: SHIPPED_AT };",
-		replace: "const NO_REMOTE: RemoteModels = { models: [], catalogAt: 0 };",
+		find: "const NO_REMOTE: RemoteModels = { models: [], typed: [], catalogAt: SHIPPED_AT };",
+		replace: "const NO_REMOTE: RemoteModels = { models: [], typed: [], catalogAt: 0 };",
 		tests: [`${P}/test/account-catalog.test.ts`],
 		fails: "built from the shipped models",
 	},
@@ -232,7 +232,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1422: a request's key source and revision are read again after its key was resolved",
 		file: `${P}/model-provider-store.ts`,
-		find: "sameKeySource(before.row, after.row) &&\n\t\t\t\t\t\tbefore.fileKey === after.fileKey &&\n\t\t\t\t\t\tbefore.config.revision === after.config.revision",
+		find: "sameKeySource(before.row, after.row) &&\n\t\t\t\t\t\tbefore.fileKey === after.fileKey &&\n\t\t\t\t\t\tbefore.setup.revision === after.setup.revision",
 		replace: "true",
 		tests: [`${P}/test/store-configuration.test.ts`],
 	},
@@ -421,8 +421,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1422: a bound request carries pi-ai's provider id",
 		file: `${P}/held-provider.ts`,
-		find: "const sent = { ...defined.model, baseUrl: at.destination, provider: provider.id };",
-		replace: "const sent = { ...defined.model, baseUrl: at.destination };",
+		find: "const sent = { ...chat, baseUrl: at.destination, provider: provider.id };",
+		replace: "const sent = { ...chat, baseUrl: at.destination };",
 		tests: [`${P}/test/models-in-use.test.ts`],
 	},
 	{
@@ -943,7 +943,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1422: a request naming no model is refused once a configuration is there",
 		file: `${P}/model-provider-store.ts`,
-		find: 'if (binding.kind === "none" && config.revision !== NO_CONFIG) {',
+		find: 'if (binding.kind === "none" && setup.revision !== NO_CONFIG) {',
 		replace: "if (false) {",
 		tests: [`${P}/test/store-configuration.test.ts`],
 	},
@@ -999,6 +999,14 @@ const MUTATIONS: readonly Mutation[] = [
 		// biome-ignore-end lint/suspicious/noTemplateCurlyInString: the source's own template, as text.
 		tests: [`${P}/test/store-configuration.test.ts`],
 		fails: "one Authorization, the Bearer one",
+	},
+	{
+		rule: "ERNDL-1422: a queued request's model revision is checked in its turn, before its key resolves",
+		file: `${P}/model-provider-store.ts`,
+		find: 'if (binding.kind === "revision") await modelAt(before.row, binding, budget, ctx);',
+		replace: "",
+		tests: [`${P}/test/store-configuration.test.ts`],
+		fails: "its command never ran",
 	},
 ];
 

@@ -13,7 +13,7 @@ They aren't installed: copy one into a plugin root (its own repository: one plug
 without dependencies), or into `apps/p4/plugins/<name>/` (fixing its relative test imports), and rename. Every name they
 declare is their plugin name's (`acme.counter`, `acme.tally`, `acme.team`, `acme.gauge`, `acme.ops`), made by their
 maker in `plugin.ts` (`counterPlugin`, `tallyPlugin`, `teamPlugin`, `gaugePlugin`; [target-api.md](target-api.md)
-§2 "Names"): rename it in `plugin(...)` when you copy one. Or start from `p4 plugin new` (planned), which writes
+§2 "Names"): rename it in `plugin(...)` when you copy one. Or start from `p4 plugin new`, which writes
 `rc-counter` renamed for your plugin into a repository of its own ([writing-plugins.md](writing-plugins.md)).
 
 ---
@@ -1119,36 +1119,33 @@ See: target [§18](target-api.md#18-reusing-built-ins) (`SessionParts`),
 
 ### I want files of a type shown my way
 
-A file shows (the File pane, a tool card's preview) by every viewer listing its extension. Add yours from your web
-facet with `fileViewer` (`/v1/web/files`); your component draws inside the card's media and reports how it stands:
+A file shows in the File pane by every viewer listing its extension. Add yours from your web facet with `fileViewer`
+(`/v1/web/files`); your component draws the file in the pane and reports how it stands:
 
 ```tsx
 // md/web.tsx
 fileViewer(self, {
 	viewer: mdPlugin.id("rendered"), title: messages.message("rendered"), extensions: ["md", "markdown"],
-	holds: "text", // the text viewer stays a tab after yours; "bytes" leaves it out
-	previews: true, // a tool card's file shows in place by it; false where the card holds its text already
-	component: ({ file, place, onStatus }) => { /* file.text(ctx), file.url("once", ctx); onStatus({ kind: "shown" }) */ },
+	holds: "text", // the text viewer stays a choice after yours; "bytes" leaves it out
+	component: ({ file, onStatus }) => { /* file.text(ctx), file.url("once", ctx); onStatus({ kind: "shown" }) */ },
 });
 ```
 
-- The viewers listing an extension are the card's tabs, in plugin order; the first shows at the start.
-- `onStatus`: nothing reported is loading (the card's placeholder); `{ kind: "shown" }` shows your media;
+- The viewers listing an extension are the choices of the pane's viewers menu, in plugin order; the first shows at the
+  start.
+- `onStatus`: nothing reported is loading (the pane says so); `{ kind: "shown" }` shows your media;
   `{ kind: "failed", text }` says `text` in its place. Your component stays mounted through all three.
 - Read through `file`: `text(ctx)` (the text up to `Files.read`'s limit), `url(lasts, ctx)` (a download address:
   `"once"` for a fetch, `"day"` for a player's ranged reads), `page(ctx)` (an HTML file as a sandboxed page). The page's
   CSP is the page's: a blob URL shows in an `img`, a frame or a player; anything else a plugin's own `Http` `csp`.
-- `place` is `"pane"` (the File pane: the whole file, flat, no card around it) or `"inline"` (a card, cut to its
-  height).
 - A file type your plugin knows (its extension's MIME type):
   `fileTypes(self, [{ extension: "rs", type: "text/x-rust" }])` (`/v1/files`), from your page facet for the File
   pane's foot and from your server facet for the download route's type. A download stays an attachment (never shown
   on Pi's origin), so a type makes nothing run; how a file shows is your viewer's.
-- `FilePreview { session, path }` shows a file in place by its viewers (nothing for a file only the text viewer
-  shows); the transcript's `PathChip { path }` is its chip, opening it in the File pane's pending tab (a folder's, its
+- The transcript's `PathChip { path }` is a file's chip, opening it in the File pane's pending tab (a folder's, its
   label ending in a slash, in the Files pane).
 
-See: target [§18](target-api.md#18-reusing-built-ins) (`FileViewers`, `FilePreview`).
+See: target [§18](target-api.md#18-reusing-built-ins) (`FileViewers`, `FilePane`).
 
 ### I want another transcript or composer for every session
 
@@ -1247,8 +1244,9 @@ screens"](apps.md#settings-screens).
 A contribution to the coding app's registries (this recipe and the two after it) needs the coding plugin installed:
 on a Pi without it, it is reported (`registry_undeclared`) and ignored.
 
-The coding rail draws a row's icon and its line (its end: a count, a status, a time) from `CodingRailRows`
-(`/v1/web/coding`), one entry per kind, the first in plugin order winning a kind; without one, the kind's own icon and no line.
+The coding rail draws a row's icon, its line (its end's words: a count, a time) and its mark (a status) from
+`CodingRailRows` (`/v1/web/coding`), one entry per kind, the first in plugin order winning a kind; without one, the
+kind's own icon, no line and no mark.
 
 ```tsx
 // rc-team/coding.tsx
@@ -1257,8 +1255,12 @@ export const TEAM_ROWS: CodingRailRow = { kind: Team.name, icon: () => <GroupIco
 	self.contribute(CodingRailRows, [TEAM_ROWS]);
 ```
 
-- `icon` and `line` get `{ row }` (a `RailRow`: a workspace, or in the things view a thing); a thing kind's entry styles
-  its rows in the things view.
+- `icon`, `line` and `mark` get `{ row }` (a `RailRow`: a workspace, or in the things view a thing); a thing kind's
+  entry styles its rows in the things view.
+- `mark` draws at the row's end in the line's place while it draws something (the line then stays for assistive
+  technology alone), so the marks and lines of a level all end at one edge; no box is kept where it draws nothing. A
+  kind with a mark has no lead: its rows start with their name, as a
+  session's do; only a row that folds (a present place) keeps its fold as its lead.
 - A line that holds something holds per row while the row shows, for the rail's whole life: draw it from the row's own
   facts (a session's time is the coding plugin's own entry; the teams' line says "On the way" for a team the reader is
   only on the path through), never from a hold per row (a team's whole children list, to count it).
@@ -1267,11 +1269,11 @@ See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The coding 
 
 ### I want a menu item on the coding rail's rows
 
-A row's menu (right click or ⋯; on a phone ⋯ only) is one flat list: the base items by the roles rules, your
-`CodingRailActions` (`/v1/web/coding`) among them by `order`, on the base items' scale: Archive 5, Open in 10, New 20,
-Rename 30, Move 40, Copy link 50, Share 60, Disable here 65, Settings 90, Delete… always last (70-89 is the usual
-place; a tie sits after the base item). Yours show on every row, or where `appliesTo` holds; a kind's own items go in
-its `CodingRailRows` entry's `actions`.
+A row's menu (right click, ⋯ or Shift+F10 on a focused row; on a phone ⋯ only) is the base items by the roles rules, your
+`CodingRailActions` (`/v1/web/coding`) among them by `order`, on the base items' scale: Pin or Unpin 2 (a session's),
+Open in 10, New 20, Rename 30, Move 40, Copy link 50, Share 60, Disable here 65, Settings 90 (70-89 is the usual place;
+a tie sits after the base item). Archive and Delete… always end it, apart (no undo). Yours show on every row, or where
+`appliesTo` holds; a kind's own items go in its `CodingRailRows` entry's `actions`.
 
 ```tsx
 // rc-team/coding.tsx
@@ -1295,9 +1297,10 @@ See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The rail").
 
 ### I want my own group in the coding rail
 
-The rail draws the groups `CodingRailSections` (`/v1/web/coding`) holds, by `order`: Active is 10 and Places (the
-tree) 50, the coding plugin's own entries, so yours sits above, between or below them; a person who hides the tree leaves the
-rail to the other groups.
+The rail draws the groups `CodingRailSections` (`/v1/web/coding`) holds, by `order`: Pinned is 10 and Places (the
+tree) 50, the coding plugin's own entries, so yours sits above, between or below them. A `title` is drawn above your
+group whatever it draws; a group that is sometimes empty draws its own label and nothing at all while empty, as Pinned
+does.
 
 ```tsx
 // rc-team/coding.tsx
@@ -1339,9 +1342,8 @@ export function Unavailable({ why }: { readonly why: string | undefined }) {
   refusal's words where the host gave some, else the base's `NotAvailable` (the words every host draws for unavailable),
   a failure's line (`ErrorLine`), so a failure never looks like no teams. The plugin says unavailable in one small
   component of its own (`Unavailable`), which its board, overview, sessions view and team rows draw too.
-- `model.level(held)` gives the level's rows as the rail draws them (the same objects while they stay, each with its
-  path from Pi): draw yours through `RailRowView` with the model, for the row look, the link (Opens with included) and
-  the menu.
+- `model.level(held)` gives all the level's rows (the same objects while they stay, each with its path from Pi):
+  draw yours through `RailRowView` with the model, for the row look, the link (Opens with included) and the menu.
 
 See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The coding app's own registries", "The rail"),
 [apps.md "The rail's extension points"](apps.md#the-rails-extension-points).

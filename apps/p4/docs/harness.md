@@ -466,8 +466,13 @@ conversations.
 ### Models and environments
 
 `providers` and `env` come from the providers plugin (`plugins/providers/worker.ts`) and the environments plugin
-(`plugins/environments/worker.ts`); who chooses is in [sessions.md](sessions.md#models-and-locations). Every model
-request through the harness names Pi Roam: `runtime.ts` opens Durable with `identity: { client: "pi-roam" }` (pi-ai's
+(`plugins/environments/worker.ts`); who chooses is in [sessions.md](sessions.md#models-and-locations). A reload can
+answer before This device's old daemon has exited. A request or tool looking up its environment then waits for the
+new `MachineEnvs` entry with the call's context and checks that the machine is still live with Work before using it.
+A missing entry of another kind gives no environment without waiting: its plugin may not be installed.
+
+Every model request through the harness names Pi Roam: `runtime.ts` opens Durable with
+`identity: { client: "pi-roam" }` (pi-ai's
 `ClientIdentity`), so its `User-Agent` ends in `pi-roam`. The provider attribution is pi's on purpose (Durable's default,
 `PI_ATTRIBUTION`): OpenRouter groups apps by the origin of `HTTP-Referer` and takes the app's title from
 `X-OpenRouter-Title`, so Roam's requests count in pi's app and leave its name as it is. A secret's
@@ -490,7 +495,9 @@ plain pipes (a stdio MCP server) starts where the agents work through `MachinePr
 not give and a machine that lost Work since (target §7). HTTP requests leave from where the agents work the same way:
 `MachineFetches`' `fetch(env, ctx)` answers a standard fetch whose every request is checked so (an `mcp.json` file's
 server by URL: its requests from the location's machine, its tokens asked of the server per request, the refresh token
-never on the worker). The trust this takes: every request of such a server, its sign-in's OAuth token requests and
+never on the worker). A machine's uploads folder is named the same way: `MachineUploads`' `folder(env, ctx)` (the
+model tools write their images there). The trust this takes: every request of such a server, its sign-in's OAuth
+token requests and
 refreshes on the server included, leaves from the location's machine (pi-env's `http` mode on a remote one), so TLS
 ends there and that machine handles the access and refresh tokens in transit; and a sign-in kept for a public address
 (`alias|url`) is shared by every machine the sessions reach it from (a loopback address's is the machine's own). A

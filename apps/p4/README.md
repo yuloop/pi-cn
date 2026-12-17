@@ -20,6 +20,9 @@ p4 list            the Pis on this machine and their state (--json: as one JSON 
 p4 paths           where the Pi keeps its files (--json: as one JSON object)
 p4 config [check]  its config files: each layer's sources, what they may show, problems and what each owner did with
                    each entry; check reads everything again and waits for the owners (exit 1 on a problem); --json
+p4 plugin new      make a plugin repository in a new folder (--name, --description, [--title], [--p4 <release>]),
+                   outside every plugin root, and add it to the running Pi as a plugin source (no Pi running: made
+                   here, then `p4 plugin install <folder>` after a start); the guide is docs/writing-plugins.md
 p4 plugin check    check a plugin's repository (the working folder by default) as p4 would load it, no Pi asked: one
                    line per finding (--json: the findings), exit 1 on an error
 p4 plugin off|on   turn plugins off or on in the running Pi (--only: the named ones alone); refused with why when
@@ -41,9 +44,9 @@ of file where its system puts it (the layout every Pi tool shares:
 | What | macOS | Linux |
 | --- | --- | --- |
 | config: `pi.json`, `plugins/` (what you write) | `~/.config/pi/server/<name>` | `$XDG_CONFIG_HOME/pi/server/<name>` |
-| data: its stores, sign-ins and sockets (the data directory); `plugin-sources/` and `plugin-copies/` (`sources`, `copies`) | `~/Library/Application Support/Pi/Pis/<name>` | `$XDG_DATA_HOME/pi/pis/<name>` |
-| state: `logs/server.log` | `~/Library/Logs/Pi/Pis/<name>` | `$XDG_STATE_HOME/pi/pis/<name>` |
-| cache: Node's compile cache | `~/Library/Caches/Pi/Pis/<name>` | `$XDG_CACHE_HOME/pi/pis/<name>` |
+| data: its stores, sign-ins and sockets (the data directory); `plugin-sources/` and `plugin-copies/` (`sources`, `copies`) | `~/Library/Application Support/Pi/pis/<name>` | `$XDG_DATA_HOME/pi/pis/<name>` |
+| state: `logs/server.log` | `~/Library/Logs/Pi/pis/<name>` | `$XDG_STATE_HOME/pi/pis/<name>` |
+| cache: Node's compile cache | `~/Library/Caches/Pi/pis/<name>` | `$XDG_CACHE_HOME/pi/pis/<name>` |
 
 On Linux (and every other POSIX system but macOS) an `XDG_*` variable that is an absolute path moves its kind; unset,
 its default is `~/.config`, `~/.local/share`, `~/.local/state` or `~/.cache`. On macOS no variable is read (an app
@@ -75,7 +78,11 @@ from the Pi's config folder and from the machine's device policy: `/etc/pi/<file
 Linux, `/Library/Application Support/Pi/…` and the managed preferences `com.earendil.pi` (key `Policy`, for
 `pi.json`) on macOS, the registry value `HKLM\SOFTWARE\Policies\Pi\Policy` on Windows. Device policy files must be
 root's (macOS: also the `admin` group's) and writable by nobody else, every link and folder on the way included. A
-device policy `pi.json` that doesn't read or validate refuses the start, with the file, the place in it and why.
+device policy `pi.json` that doesn't read or validate refuses the start, with the file, the place in it and why. Its
+`plugins` section says which plugins load (`ownFolder`, `sources`, `allowSources`, `required`, `deny`; target §28): it
+is read at each start, so an edit applies at the next restart (the Plugins page says what would change). An admin's
+folder source must be root's alone on its whole path; for now a source must be a folder of plugin repositories (npm,
+git and single-repository sources of the device policy come with ERNDL-1737).
 Admins replace files atomically (a rename, a link swap, as NixOS and home-manager do): an edit seen half-written is
 waited out for half a second, never longer. `pi.json`, `keybindings.json` and `models.json` take `//` comments and
 trailing commas.
@@ -156,9 +163,11 @@ first apply; a release records none, its code changes by an upgrade).
   `markdown-documents` (Markdown documents the agents and people write and edit live at once, and a
   person's comments on one sent to the session's agent); `canvas` (shared boards people and agents sketch on together:
   items with a box, a rotation and a style, who has a board open through Chord's presence, cursors and what is being
-  drawn as events, snapshots its admins keep, a person's selection sent to the session's agent); `tools` (the coding tools: read, write, edit, bash, and the file tools' cards); `files` (a machine's
+  drawn as events, snapshots its admins keep, a person's selection sent to the session's agent); `tools` (the coding tools: read, write, edit, bash, and the file tools' cards); `model-tools` (the agents'
+  `classify` and `generate_images` over the image and classifier models their model providers offer, with `models`
+  listing them, by two switches; Pi ships none); `files` (a machine's
   files from a session: `Files` on the server, the download, page and upload routes, the Files pane and the File pane,
-  `FilePreview` and the viewers any plugin adds, `FileViewers`; the composer's attachments, uploaded to the
+  the viewers any plugin adds, `FileViewers`; the composer's attachments, uploaded to the
   session's uploads folder; on a new-session screen held until the first send, then uploaded into the session it
   makes);
   `html-widgets` (HTML widgets the agent writes, every version kept, each shown in a sandboxed frame of its own origin

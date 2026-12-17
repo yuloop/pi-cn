@@ -9,19 +9,19 @@ import type { MessageData } from "@earendil-works/p4/v1";
 import { type Command, type CommandResult, SearchIcon, StepsIcon, useRegistry } from "@earendil-works/p4/v1/web";
 import { type ComponentType, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { messages } from "./messages.ts";
-import { commandsWeb, MenuInput, MenuQuery } from "./own.web.ts";
+import { commandsWeb, MenuInput, type MenuInputValue, MenuQuery } from "./own.web.ts";
 import { commandsPlugin } from "./plugin.ts";
 
 /**
  * Opens the command menu, and closes it when pressed again while it is open (handled at the page level, so it runs from
- * everywhere but an app keeping the reader in); `mod+shift+k` reaches it from a view that keeps its Ctrl chords off a
- * Mac (a terminal).
+ * everywhere but an app keeping the reader in); off a Mac also `mod+shift+k`, which reaches it from a terminal, where
+ * Ctrl+K is the program's.
  */
 export const OpenMenu: Command = {
 	id: commandsPlugin.id("open"),
 	title: messages.message("open"),
 	icon: SearchIcon,
-	keys: ["mod+k", { key: "mod+shift+k", inKeptViews: true }],
+	keys: ["mod+k", { key: "mod+shift+k", platform: "other" }],
 };
 
 /** Switches logging every key press to the page's console on and off (handled at the page level). */
@@ -69,9 +69,12 @@ export function useCommandMenuQuery(): string {
 /** What a menu page changes in the field: the query, as a continue sets it (a folder's path to list its subfolders). */
 export type CommandMenuInput = { readonly setQuery: (query: string) => void };
 
+/** The field outside the menu: it changes nothing and shows no chip. */
+const OUTSIDE: MenuInputValue = { setQuery: () => {}, chipPlace: () => 0, showChip: () => () => {} };
+
 /** The command menu's field for the page it shows; outside the menu it changes nothing. */
 export function useCommandMenuInput(): CommandMenuInput {
-	return useContext(MenuInput);
+	return useContext(MenuInput) ?? OUTSIDE;
 }
 
 /**
@@ -87,7 +90,7 @@ export type CommandMenuChip = { readonly label: string; readonly onRemove: () =>
  * shows nothing.
  */
 export function useCommandMenuChip(chip: CommandMenuChip | undefined): void {
-	const input = useContext(MenuInput);
+	const input = useContext(MenuInput) ?? OUTSIDE;
 	// Taken at the first render: React draws a parent before its children, so a page's chip comes before the chip of a
 	// part it draws (a location page's machine after the place it changes), even when the part's shows first.
 	const [place] = useState(() => input.chipPlace());

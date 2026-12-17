@@ -6,10 +6,12 @@
 // is refused saying why (a restart would only stop it); the config tool reads the config files through their display,
 // checked; the list shows each plugin's switch and state, the switch turns a plugin off and on again, and a refused
 // switch is an error result with the refusal its value (a script gets the value); the plugin source tools install a
-// folder source and list it, behind the same Work. A supervised server's restart end to end is `agent-e2e.test.ts`'s.
+// folder source and list it, behind the same Work; `new` makes a plugin repository in a new folder (`~/` in the server's
+// home) and installs it as a folder source, its plugin loaded, and refuses a folder that exists, a name a plugin of the
+// Pi has and a folder in a plugin root. A supervised server's restart end to end is `agent-e2e.test.ts`'s.
 
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -32,6 +34,7 @@ import {
 	fauxToolCall,
 	ROOT_CONVERSATION_ID,
 } from "@earendil-works/p4/v1/worker";
+import { manifestOf } from "../../../test/support.ts";
 
 /** The control plugin's folder: its worker facet is the session's. */
 const CONTROL = fileURLToPath(new URL("../", import.meta.url));
@@ -130,8 +133,9 @@ async function runs(folder: string): Promise<boolean> {
 
 /** Writes `text` as the user-root plugin `edited`'s server facet. */
 async function edit(text: string): Promise<void> {
-	await mkdir(t.userRoot, { recursive: true });
-	await writeFile(join(t.userRoot, "edited.server.ts"), text);
+	await mkdir(join(t.userRoot, "edited"), { recursive: true });
+	await writeFile(join(t.userRoot, "edited", "plugin.json"), manifestOf("edited"));
+	await writeFile(join(t.userRoot, "edited", "server.ts"), text);
 }
 
 /** Shows or hides This device in the session: hidden, the session's agents hold no Work on it. */
@@ -164,7 +168,7 @@ describe("the agents' apply, restart and config", () => {
 		assert.ok(failed.seq > applied.record.seq);
 		const lines = failed.failed.find(({ plugin }) => plugin === "edited")?.lines ?? [];
 		assert.ok(
-			lines.some((line) => /edited\.server\.ts:\d+:\d+: /.test(line)),
+			lines.some((line) => /^server\.ts:\d+:\d+: /.test(line)),
 			`the failure's located lines: ${JSON.stringify(failed)}`,
 		);
 		assert.equal(await applyStatus(), "error", "a failed apply is an error result, its record still the value");
@@ -184,10 +188,12 @@ describe("the agents' apply, restart and config", () => {
 					.then(() => "switched", (e) => e.message);
 				const sources = await tools.pi__control__plugins__sources({}).then(() => "listed", (e) => e.message);
 				const install = await tools.pi__control__plugins__install({ source: "npm:acme" }).then(() => "installed", (e) => e.message);
-				return { apply, restart, config, list, turned, sources, install };
-			`)) as Record<"apply" | "restart" | "config" | "list" | "turned" | "sources" | "install", string>;
+				const made = await tools.pi__control__plugins__new({ folder: "~/code/refused", name: "ana.refused", description: "D." }).then(() => "made", (e) => e.message);
+				return { apply, restart, config, list, turned, sources, install, made };
+			`)) as Record<"apply" | "restart" | "config" | "list" | "turned" | "sources" | "install" | "made", string>;
 			for (const said of Object.values(refused))
 				assert.match(said, /need Work on This device/, "no Work on This device: refused, saying so");
+			await assert.rejects(stat(join(t.home, "code", "refused")), { code: "ENOENT" }, "nothing made");
 		} finally {
 			await showDevice(true);
 		}
@@ -209,6 +215,45 @@ describe("the agents' apply, restart and config", () => {
 		`)) as { installed: string; plugins: string[]; sources: string[]; removed: string };
 		assert.deepEqual([done.installed, done.plugins, done.sources], ["installed", ["ana.agents"], ["app"]]);
 		assert.match(done.removed, /no such plugin source is listed/);
+	});
+
+	it("makes a new plugin in a new folder and installs it as a folder source; refuses a taken folder, name or plugin root", async () => {
+		await mkdir(join(t.home, "code"), { recursive: true });
+		await mkdir(join(t.userRoot, "inner"), { recursive: true });
+		const made = (await script(`
+			const made = await tools.pi__control__plugins__new({ folder: "~/code/made", name: "ana.made", description: "Made by the agents." });
+			const listed = await tools.pi__control__plugins__list({});
+			const again = await tools.pi__control__plugins__new({ folder: "~/code/made", name: "ana.again", description: "D." }).then(() => "made", (e) => e.message);
+			const taken = await tools.pi__control__plugins__new({ folder: "~/code/other", name: "ana.made", description: "D." }).then(() => "made", (e) => e.message);
+			const root = await tools.pi__control__plugins__new({ folder: ${JSON.stringify(join(t.userRoot, "inner", "x"))}, name: "ana.inner", description: "D." }).then(() => "made", (e) => e.message);
+			return {
+				kind: made.kind, folder: made.folder, files: made.files.length, install: made.install.kind,
+				rollout: made.install.rollout?.kind, failed: made.failed,
+				loaded: listed.plugins.some((plugin) => plugin.name === "ana.made"), again, taken, root,
+			};
+		`)) as Record<string, unknown>;
+		assert.deepEqual(
+			{ ...made, again: undefined, taken: undefined, root: undefined },
+			{
+				kind: "made",
+				folder: join(t.home, "code", "made"),
+				files: 14,
+				install: "installed",
+				rollout: "applied",
+				failed: false,
+				loaded: true,
+				again: undefined,
+				taken: undefined,
+				root: undefined,
+			},
+		);
+		assert.equal((await lastCall("pi__control__plugins__new"))?.status, "error", "the last call, refused");
+		assert.match(String(made.again), /already exists: new makes a new folder/);
+		assert.match(String(made.taken), /ana\.made is a plugin of this Pi already/);
+		assert.match(
+			String(made.root),
+			/is in the plugin root .*: new makes a plugin as a source in a folder of its own/,
+		);
 	});
 
 	it("refuses a restart in a subagent's conversation: the main agent's only (scope main)", async () => {
@@ -273,6 +318,40 @@ describe("the agents' apply, restart and config", () => {
 			new RegExp(marker),
 			"no credential in the answer or its text",
 		);
+	});
+
+	it("reads this Pi's mcp.json through its display: each server's name present, the keeper's records value-free", async () => {
+		const marker = "SECRET-MARKER-mcp";
+		await writeFile(
+			join(t.dataDir, "mcp.json"),
+			JSON.stringify({
+				mcpServers: {
+					web: { url: `https://mcp.example/mcp?key=${marker}` },
+					headers: { url: "https://h.example/mcp", headers: { Authorization: `Bearer ${marker}` } },
+				},
+			}),
+		);
+		const read = (await script("return await tools.pi__control__plugins__config({ check: true });")) as {
+			files: {
+				name: string;
+				layers: { layer: string; leaves: { at: string; value?: unknown; present?: true }[] }[];
+				entries: { at: string; status: string; text: string }[];
+			}[];
+		};
+		const mcp = read.files.find(({ name }) => name === "mcp.json");
+		assert.deepEqual(mcp?.layers.find(({ layer }) => layer === "pi")?.leaves, [
+			{ at: "/mcpServers/web", present: true },
+			{ at: "/mcpServers/headers", present: true },
+		]);
+		assert.deepEqual(mcp?.entries.map(({ at, status }) => [at, status]).sort(), [
+			["/mcpServers/headers", "not-applied"],
+			["/mcpServers/web", "applied"],
+		]);
+		const text = h
+			.results()
+			.filter(({ tool }) => tool === "codemode")
+			.at(-1)!.text;
+		assert.doesNotMatch(`${text}${JSON.stringify(read)}`, new RegExp(marker), "no value in the answer or its text");
 	});
 
 	it("refuses a restart where no supervisor runs the server, saying why", async () => {
