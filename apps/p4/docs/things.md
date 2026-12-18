@@ -235,11 +235,15 @@ the rest are [testing.md](testing.md)'s.
   ([things-decisions.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/things-decisions.md) 271).
 - **A seeded kind's values and locks** (`policy-values.ts`, `policy-push.ts`, `policy-locks.ts`, `policy-records.ts`;
   target §4 "Device policy: a seeded kind's values and locks"): a pusher per seeded kind with a value hook pushes what
-  the files set, per field, when the file's field changes; a lock is checked in every store write's commit and gates
-  the seed until the store reads the locked values
+  the files set, per field, when the file's field changes (a push answered after its kind's plugin went is still
+  recorded, and the kind's steps run one at a time across its pushers, so a plugin back pushes nothing again over a
+  person's later edit; one still unanswered a minute after its pusher ended is given up, its root cancelled so its
+  write can't land, and pushed again: with a server stopping mid-push, the only pushes made twice); a lock is checked
+  in every store write's commit and gates the seed until the store reads the locked values
   ([things-decisions.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/things-decisions.md) 272).
-- **Kinds by their registration:** after a plugin reload the World reads the new kinds; holds catch up; a make that
-  started under the old registration is refused.
+- **Kinds by their registration:** after a plugin reload the World reads the new kinds, with the policy installed over
+  them first (a locked kind's new registration is gated from its first answer, never offered or answered ungated
+  between); holds catch up; a make that started under the old registration is refused.
 - **Typed ids:** the layer makes the `ThingId`s, `WorkspaceId`s (a session's as `SessionId` through `sessionOf`),
   `PersonId`s and `GroupId`s, every key (`partyKey`, `callerKeyOf`, `sourceKey`, `itemKey`, `managedByKey`) and its
   constants (`NEW_AGENTS`, a new session's own agents' caller key; `NO_PARENT`, the parent of Pi's line; `NO_KIND`, any kind in
@@ -270,7 +274,7 @@ adapter). Use the counters to pin a plugin's own cost and to see whether a cost 
 | `world-aged` | rows re-checked as their time window ended |
 | `target-names-asks` / `target-names-patches` | `TargetNames` sides asked again whole / ids patched by key |
 | `keyed-waits` | rounds keyed makes waited for runs keyed by their id (`keyed-make.ts`) |
-| `picker-reads` | person, group and session lines a picker read |
+| `picker-reads` | person, group and session lines a picker's whole computation read, each once (a row patched by key reads its line uncounted) |
 | `move-report-reads` | move reports a held `MovePreview` read (`move-preview.ts`) |
 | `world-apply` (histogram) | the World's time inside each commit |
 
