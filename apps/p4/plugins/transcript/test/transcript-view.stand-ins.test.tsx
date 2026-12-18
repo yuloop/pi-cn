@@ -9,7 +9,8 @@
 // kind of sender; a failed answer a notice, never an alert; an empty conversation its start; a reference in another
 // block resolved on commit and on reopening; a compaction one marker breathing while it runs (its Cancel for a reader
 // with Stop, naming its task, a later task in the same marker a Cancel of its own), a stop a marker at the start;
-// another plugin's entry kind drawn by its renderer, none for a kind none draws; tool cards' words and results, live,
+// another plugin's entry kind drawn by its renderer, none for a kind none draws; a chat message as its person's message,
+// marked Chat; tool cards' words and results, live,
 // then settled; a call's result after the turn's answer or in place. Scrolling, geometry, paint, the reader's motion
 // setting, the production build's renders and the real link's timing stay in the browser: `transcript-view.test.ts`
 // (ERNDL-1768).
@@ -659,6 +660,21 @@ describe("the transcript on page stand-ins", () => {
 		assert.deepEqual(w!.page.errors, []);
 	});
 
+	it("draws a chat message as its person's message, marked Chat", async () => {
+		await world();
+		await probe().chat({ from: { kind: "person", person: leo, name: "Leo" }, text: "lunch?" }, context);
+		await probe().chat({ from: READER, text: "at noon" }, context);
+		w!.show();
+		await waitFor(() => assert.equal(document.querySelectorAll("[data-transcript-user]").length, 2));
+		const [leos, own] = [...document.querySelectorAll("[data-transcript-user]")];
+		assert.equal(leos?.getAttribute("data-transcript-user"), "person");
+		assert.ok(leos?.textContent?.includes("Leo"), "under Leo's sender line");
+		assert.ok(leos?.textContent?.includes("lunch?"));
+		assert.ok(leos?.textContent?.includes("Chat"), "marked Chat");
+		assert.equal(own?.getAttribute("data-transcript-user"), "own");
+		assert.deepEqual(w!.page.errors, []);
+	});
+
 	it("tool cards: a contributed card's words and result, the generic words for the rest; a result's live fields, then settled ones", async () => {
 		await world();
 		const write = probe();
@@ -669,11 +685,12 @@ describe("the transcript on page stand-ins", () => {
 		w!.show();
 		const first = await present("[data-probe-result]");
 		assert.equal(first.textContent, "done: blue");
-		// The probe's summary, the generic words for a tool without a card, the interrupted call counted as failed.
+		// The probe's result in place splits the run: its own line, then the generic words for a tool without a card,
+		// the interrupted call counted as failed.
 		await waitFor(() =>
-			assert.equal(
-				document.querySelector("[data-transcript-activity] [data-current]")?.textContent,
-				"Probed once, used lookup 2 times, 3 steps, 1 failed",
+			assert.deepEqual(
+				[...document.querySelectorAll("[data-transcript-activity] [data-current]")].map((each) => each.textContent),
+				["Probed once, 1 step", "Used lookup 2 times, 2 steps, 1 failed"],
 			),
 		);
 		const current = () =>
@@ -706,7 +723,7 @@ describe("the transcript on page stand-ins", () => {
 		assert.deepEqual(w!.page.errors, []);
 	});
 
-	it("a call's result shows outside its run's line: after the turn's answer, or in place right after the call", async () => {
+	it("a call's result shows outside its run's line, in place right after the call: nothing after the answer", async () => {
 		await world();
 		const write = probe();
 		await write.say({ from: READER, text: "probe twice" }, context);
@@ -728,15 +745,8 @@ describe("the transcript on page stand-ins", () => {
 							? ["message"]
 							: [],
 		);
-		// The results after the answer under their heading, the card's summary; the one in place without.
-		assert.deepEqual(rows, [
-			"message",
-			"line",
-			"results: done: two",
-			"line",
-			"answer",
-			"results: Probed oncedone: one",
-		]);
+		// Each call on its line, its result in place right after it; the answer last.
+		assert.deepEqual(rows, ["message", "line", "results: done: one", "line", "results: done: two", "line", "answer"]);
 		assert.ok(
 			document.querySelector("[data-transcript-activity] [data-probe-result]") === null,
 			"no result inside a line",

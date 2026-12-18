@@ -1,7 +1,8 @@
 # Terminals
 
 A session's terminals: shells on the machines it works on, which people watch and type into in the Terminals pane
-and the agents drive with their `terminal` tools. Each terminal is kept by its machine's pi-env daemon, so its program
+and the agents drive with their `terminal` tools (given through the terminal tools thing in effect, `pi.terminals.tools`,
+one of the agent tools: a switch per tool). Each terminal is kept by its machine's pi-env daemon, so its program
 outlives the page, a plugin apply, a server restart and a dropped connection.
 
 ## What it adds
@@ -43,7 +44,7 @@ await tools.terminal__send({ window: "dev", keys: ["C-c"], wait: "exit" });
 ```
 
 The terminal tools are for interactive programs, dev servers, REPLs and editors; plain commands go through `bash`.
-Each call shows in the transcript as a card with its line and "Open terminal N".
+Each call shows in the transcript as a card with its line; a call that used a terminal shows it as an item card ("Terminal N", Open), as `open` shows a thing, also when the call ran in a script (its subject keeps the terminal).
 
 ## For people
 - **The Terminals pane** of a session (its "+" menu, or Open terminal): New opens a terminal where the session works

@@ -20,7 +20,7 @@ import type {
 import { collect } from "@earendil-works/p4/v1";
 import type { ConversationKey, Location } from "@earendil-works/p4/v1/harness";
 import type { MentionAvailability, MentionScope, MentionTypeName, MentionWhere } from "@earendil-works/p4/v1/mentions";
-import type { ImageReference, SendPart, WhenBusy } from "@earendil-works/p4/v1/sessions";
+import type { ImageReference, SendPart, SendTo, WhenBusy } from "@earendil-works/p4/v1/sessions";
 import {
 	type EntryRecord,
 	namedContext,
@@ -143,8 +143,9 @@ export type ComposerProps = {
 	readonly placeholder?: string | undefined;
 	/**
 	 * Sends the message: its words and mentions in order (a long paste and a quoted answer as their text), and how it
-	 * reaches an agent that is working: Send and Enter steer, Alt+Enter queues it as a follow-up, and in a session
-	 * (`where.session`) Send's menu (a right click, a long press) offers both. The field empties at once; a rejected
+	 * goes (`SendHow`): Send and Enter steer, Alt+Enter queues it as a follow-up, and in a session (`where.session`)
+	 * Send's menu (a right click, a long press) offers both; with `chat`, to the people while chat mode is on, else to
+	 * the agent, and Send to Pi / Send to people (Mod+Enter, and Send's menu) the other way. The field empties at once; a rejected
 	 * send comes back before what was written since (several in the order they were sent), with the reason above the
 	 * field. Until it settles the message lives only in the page (a page load before then loses it). A message holding
 	 * files still uploading leaves the field too, and is sent once they landed, as their mentions (one failing puts it
@@ -153,12 +154,7 @@ export type ComposerProps = {
 	 * the send uploads them into the session it makes and sends what `files.upload` answers instead of `parts` (which
 	 * name each file by its name). Read at send time: a new function each render is fine.
 	 */
-	readonly send: (
-		parts: readonly SendPart[],
-		whenBusy: WhenBusy,
-		context: Context,
-		files?: FilesAtSend,
-	) => Promise<unknown>;
+	readonly send: (parts: readonly SendPart[], how: SendHow, context: Context, files?: FilesAtSend) => Promise<unknown>;
 	/**
 	 * Given while the agent works and the person may stop it: Stop replaces Send while the field is empty, and Escape
 	 * stops then (not while something is written). Read when pressed, as `send`.
@@ -193,9 +189,21 @@ export type ComposerProps = {
 	 * the composer's root again.
 	 */
 	readonly footer?: ReactNode;
+	/**
+	 * Chat mode, the person's own choice in this composer (given only where people can talk to each other: a session's
+	 * main conversation): whether it is on, and its switch. A toggle beside Attach shows and switches it (and
+	 * Mod+Shift+Enter in the field); while it is on, a send goes to the people (`SendHow.to`).
+	 */
+	readonly chat?: ComposerChat | undefined;
 	/** Receives this composer's own handle (not another composer's of the same draft), to quote into it. */
 	readonly ref?: Ref<ComposerHandle> | undefined;
 };
+
+/** How a message goes: how it reaches an agent that is working, and whom it goes to (chat mode: `people`). */
+export type SendHow = { readonly whenBusy: WhenBusy; readonly to: SendTo };
+
+/** Chat mode in a composer (see `ComposerProps.chat`): whether it is on, and its switch (one function while it stays). */
+export type ComposerChat = { readonly on: boolean; readonly toggle: () => void };
 
 /**
  * A send's files still to upload (a composer outside a session that attaches: `ComposerProps.slots`): `upload` uploads
@@ -520,11 +528,10 @@ export type ToolCard = {
 	/** "Wrote 2 notes". */
 	summary?(count: number): { message: MessageData; count: number };
 	/**
-	 * Whether the call made something for the reader, shown by `Result`, and where: after its turn's answer (a file
-	 * written, an artifact), or in place, right after the call (the run's line splits around it); `false` or left out:
-	 * nothing.
+	 * Whether the call made something for the reader, shown by `Result` in place, right after the call (the run's line
+	 * splits around it); left out: whenever the card has a `Result`. Nothing shows after a turn's answer.
 	 */
-	hasResult?(call: ToolCall): "after" | "inline" | false;
+	hasResult?(call: ToolCall): boolean;
 	result?: ComponentType<{ call: ToolCall; inline: boolean }>;
 	/**
 	 * What the call was given, as code, in its step in the steps view (a command, a script, a file's new content);
@@ -546,9 +553,10 @@ export type ToolCard = {
 	/** When a script calls it. */
 	callDetail?: ComponentType<{ call: NestedCall }>;
 	/**
-	 * Its calls also show as rows of their own: a script's call right after the script's card (besides its place in the
-	 * script's detail), drawn by `CallDetail` (else its words); a top-level call outside its turn's activity row, as an
-	 * opened activity draws it. For a call people should see without opening anything.
+	 * Its calls also show as rows of their own, for a call people should see without opening anything: a script's call
+	 * right after the script's card (besides its place in the script's detail), a top-level call outside its turn's
+	 * activity row. Each is the call's line as the steps view shows it, and below it what the call made, an item card:
+	 * `CallDetail` for a script's call, `Result` for a top-level one (none: the line only).
 	 */
 	standalone?: true;
 	/**
