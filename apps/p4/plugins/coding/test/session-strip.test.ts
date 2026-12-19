@@ -1,9 +1,13 @@
 // A session's area on a phone (`session-strip.tsx`; target §20 "The session frame"), from documents made in Deploy fix and
 // the cards of `test/plugins/coding-side`, in a browser: tabs scroll between pinned Chat and the two
-// opening buttons. Chat and the start composer use the column's inset alone; documents keep the screen inset.
+// opening buttons. Chat and the start composer use the column's inset alone; another view (a document) fills the area
+// to its edges, the strip right above it.
 // At 320 px a clipped tab never leaves a stray close button next to Chat. The shown tab and a new
 // unseen one scroll into view, and the transcript hides while a view shows. A double tap never closes a newly selected
-// tab, and a frame sharing the screen with a second frame can still close its tab. Steps and history on stand-ins:
+// tab, and a frame sharing the screen with a second frame can still close its tab. A plugin's drawer of the views at
+// the screen's end (`test/plugins/coding-tabs-replaced`, `useDrawerSwipe`) opens by a swipe toward the start across the
+// session's area, through its sheet, so Back closes it; the rail's swipe the other way still opens the rail. Steps and
+// history on stand-ins:
 // `session-strip.stand-ins.test.tsx` (ERNDL-1768). Shots at 400 px, with 1, 3 and 8 open views. Skipped without
 // `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
 
@@ -37,7 +41,7 @@ async function recall(w: CodingWorld, thing: ThingId, frame = ""): Promise<void>
 const CHAT = "transcript";
 
 describe("a session's area on a phone", { skip: BROWSER_SKIP }, () => {
-	it("leaves Chat and the start composer to the transcript column, keeping the inset on other views", async () => {
+	it("leaves Chat and the start composer to the transcript column, another view filling the area to its edges", async () => {
 		const w = await codingWorld(PHONE);
 		try {
 			const { browser } = w.page;
@@ -56,14 +60,17 @@ describe("a session's area on a phone", { skip: BROWSER_SKIP }, () => {
 			await checkSides("[data-transcript-spacer='top']", 12);
 			await checkSides("[data-coding-session] [data-composer-field]", 12);
 			await recall(w, doc);
-			await checkSides(`[data-coding-view='${thingPane(doc)}']`, 16);
+			await checkSides(`[data-coding-view='${thingPane(doc)}']`, 0);
+			const strip = await browser.box("[data-coding-strip]");
+			const view = await browser.box(`[data-coding-view='${thingPane(doc)}']`);
+			assert.equal(view.y, strip.y + strip.height, "the view right under the strip");
 			noErrors(w);
 		} finally {
 			await w.close();
 		}
 	});
 
-	it("does not slide a close button under the second tap when switching tabs", async () => {
+	it("gives × room only to the shown tab, and a second tap still lands on the tab just selected", async () => {
 		const { w, deployFix } = await areaWorld(PHONE);
 		try {
 			const { page } = w;
@@ -84,7 +91,11 @@ describe("a session's area on a phone", { skip: BROWSER_SKIP }, () => {
 				await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 				if (tap === 0) await at(page, address(deployFix, ["~thing", more]));
 			}
-			assert.deepEqual(await browser.box(tab), box, "the tab stayed put");
+			// The tab before it lost its ×, so More moved by that much and grew by its own: the first tap's point is
+			// still on it.
+			const after = await browser.box(tab);
+			assert.ok(after.width > box.width, "the shown tab has room for its ×");
+			assert.ok(point.x > after.x && point.x < after.x + after.width, "the second tap landed on the same tab");
 			assert.equal(await visible(page, `${tab} [data-coding-chip-close]`), true, "More is still selected");
 			noErrors(w);
 		} finally {
@@ -158,7 +169,9 @@ describe("a session's area on a phone", { skip: BROWSER_SKIP }, () => {
 					const label = document.createRange();
 					label.selectNodeContents(button);
 					const start = parseFloat(getComputedStyle(button).paddingInlineStart);
-					return { tab: chip.getBoundingClientRect().width, expected: start + label.getBoundingClientRect().width + close };
+					// Only the shown tab has ×; the others end at their title's padding.
+					const end = chip.querySelector("[data-coding-chip-close]") ? close : parseFloat(getComputedStyle(button).paddingInlineEnd);
+					return { tab: chip.getBoundingClientRect().width, expected: start + label.getBoundingClientRect().width + end };
 				});
 			})()`);
 			assert.equal(widths.length, 8);
@@ -221,6 +234,35 @@ describe("a session's area on a phone", { skip: BROWSER_SKIP }, () => {
 			assert.deepEqual(await page.browser.box("[data-coding-strip-views]"), row, "pinned controls stayed put");
 			assert.equal(await page.browser.evaluate(inView(CHAT)), true);
 			await at(page, address(deployFix));
+			noErrors(w);
+		} finally {
+			await w.close();
+		}
+	});
+});
+
+describe("a plugin's drawer of a session's views on a phone", { skip: BROWSER_SKIP }, () => {
+	it("opens by a swipe toward the start across the area, Back closing it; the other way opens the rail", async () => {
+		const w = await codingWorld(PHONE, "light", "owner", ["test/plugins/coding-tabs-replaced"]);
+		try {
+			const { browser } = w.page;
+			await w.page.open(w.at([w.pi, w.p3, w.deployFix]));
+			await browser.wait(`document.querySelector("[data-test-tabs]") !== null`);
+			const area = await browser.box("[data-coding-area]");
+			const y = area.y + area.height / 3;
+			await browser.swipe(area.x + area.width - 80, y, area.x + 40, y);
+			await browser.wait(`document.querySelector("[data-test-tabs-drawer='open']") !== null`);
+			await browser.wait(`document.querySelector("[data-coding-drawer]") === null`);
+			await browser.back();
+			await browser.wait(`document.querySelector("[data-test-tabs-drawer='closed']") !== null`);
+			// The drawer's backdrop takes touches until it has faded out: swipe once the area is under the finger again.
+			await browser.wait(`document.elementFromPoint(${area.x + 80}, ${y})?.closest("[data-coding-area]") != null`);
+			await browser.swipe(area.x + 80, y, area.x + area.width - 40, y);
+			await browser.wait(`document.querySelector("[data-coding-drawer]") !== null`);
+			assert.equal(
+				await browser.evaluate(`document.querySelector("[data-test-tabs-drawer]")?.dataset.testTabsDrawer`),
+				"closed",
+			);
 			noErrors(w);
 		} finally {
 			await w.close();

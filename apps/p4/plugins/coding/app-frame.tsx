@@ -14,10 +14,10 @@ import { bool } from "@earendil-works/p4/v1";
 import {
 	DockToRightIcon,
 	MenuIcon,
+	type Sheet,
 	useMessages,
 	useNarrowViewport,
 	usePageSlot,
-	useSheet,
 } from "@earendil-works/p4/v1/web";
 import { TitleBarItem, useSharedPhoneBar, useTitleRow } from "@earendil-works/p4/v1/web/chrome";
 import { CommandScopeMark } from "@earendil-works/p4/v1/web/kit";
@@ -33,11 +33,12 @@ import {
 	useRef,
 } from "react";
 import styles from "./coding.module.css";
+import { RailOpenItem } from "./contract.web.ts";
+import { useDrawerSwipe } from "./drawer-swipe.ts";
 import { messages } from "./messages.ts";
 import { SidebarCommands } from "./pane-commands.tsx";
 import type { RailFootProps } from "./rail-foot.tsx";
 import { SharedNavigation } from "./rail-inbox.tsx";
-import { useRailSwipe } from "./rail-swipe.ts";
 import { useRailWidth } from "./rail-width.ts";
 import { codingWeb } from "./web-plugin.ts";
 
@@ -66,10 +67,13 @@ export const RailHidden = createContext(false);
 
 /** The frame: the rail and the main area by the viewport. */
 export function AppFrame({
+	drawer: sheet,
 	rail,
 	foot,
 	children,
 }: {
+	/** The phone drawer's sheet (`rail`), the app's frame's: the rail's Archive of the shown session closes it too. */
+	readonly drawer: Sheet;
 	readonly rail: ReactNode;
 	/** The rail's foot gets the drawer's close action or the sidebar's collapsed state. */
 	readonly foot: (frame: RailFootProps["frame"]) => ReactNode;
@@ -77,7 +81,6 @@ export function AppFrame({
 }) {
 	const narrow = useNarrowViewport();
 	const [collapsed, setCollapsed] = usePageSlot(Collapsed);
-	const sheet = useSheet();
 	const drawerScroll = useRef<HTMLDivElement>(null);
 	const { t } = useMessages(messages);
 	const drawerOpen = sheet.isOpen("rail");
@@ -91,15 +94,16 @@ export function AppFrame({
 	const openDrawer = useCallback(() => open("rail"), [open]);
 	const shared = useSharedPhoneBar();
 	const belowBar = shared ? styles.belowBar : undefined;
-	const swipe = useRailSwipe({ enabled: narrow, open: drawerOpen, onOpen: openDrawer });
+	const main = useRef<HTMLElement>(null);
+	const swipe = useDrawerSwipe({ side: "start", within: main, enabled: narrow, open: drawerOpen, onOpen: openDrawer });
 	// Opening the drawer (☰ or a swipe) takes the focus from the main area: a field there keeping it (the
 	// composer) leaves a phone's text caret handle floating over the drawer. Closing it gives the focus nothing back.
 	const opening = drawerOpen || swipe.swiping;
 	useEffect(() => {
 		const focused = document.activeElement;
 		// The page's focused element: the browser's, typed only as an `Element`.
-		if (opening && focused instanceof HTMLElement && swipe.main.current?.contains(focused)) focused.blur();
-	}, [opening, swipe.main]);
+		if (opening && focused instanceof HTMLElement && main.current?.contains(focused)) focused.blur();
+	}, [opening]);
 	// DockToRight is the same glyph as on the desktop sidebar: its narrow panel is on the physical left.
 	const button = useMemo(
 		() =>
@@ -129,8 +133,12 @@ export function AppFrame({
 				setCollapsed={setCollapsed}
 			/>
 			{narrow ? null : <DesktopSidebar collapsed={collapsed} setCollapsed={setCollapsed} rail={rail} foot={foot} />}
-			{shared ? <SharedNavigation rail={button} /> : narrow ? <TitleBarItem>{button}</TitleBarItem> : null}
-			<main className={styles.main} data-narrow={narrow ? "" : undefined} ref={swipe.main}>
+			{shared ? (
+				<SharedNavigation rail={button} />
+			) : narrow ? (
+				<TitleBarItem id={RailOpenItem}>{button}</TitleBarItem>
+			) : null}
+			<main className={styles.main} data-narrow={narrow ? "" : undefined} ref={main}>
 				<RailHidden.Provider value={narrow || collapsed}>{children}</RailHidden.Provider>
 			</main>
 			{narrow ? (

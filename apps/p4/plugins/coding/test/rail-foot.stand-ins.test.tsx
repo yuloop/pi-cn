@@ -1,10 +1,11 @@
 // The rail's foot (`rail-foot.tsx`) on page stand-ins, with the chrome's real page facet and the coding app drawing the
 // address (so ⚙ opens Settings in it, as the page's view host does): no account (the chrome's title bar has it); the
-// decorative Pi mark, then Collapse, the things switch and ⚙ (the collapsed sidebar's: ⚙
+// Pi mark, a link to Home, then Collapse, the things switch and ⚙ (the collapsed sidebar's: ⚙
 // over the control, no switch), the drawer's with no control; ⚙ for a reader present at Pi, opening Pi's Settings face in
 // the app in one push, from an open sheet (the phone's drawer) a replace of the sheet's entry, pressed while open,
 // closing on the next press; none for a reader inert at Pi; the things switch before ⚙, pressed while things show,
-// named by what a press does, its press the switch's one call and no history step. The phone's real drawer:
+// named by what a press does, its press the switch's one call and no history step; a redesign replacing `RailFootView`
+// with `replaces`, its own controls driving the sidebar, the drawer and the things switch. The phone's real drawer:
 // `rail-foot.test.ts`, in a browser; the real collapse control: `app-frame.stand-ins.test.tsx`.
 
 import assert from "node:assert/strict";
@@ -18,6 +19,7 @@ import { useRoute } from "@earendil-works/p4/v1/web/kit";
 import { waitFor } from "@testing-library/dom";
 import { useState } from "react";
 import { at, codingStandIns, DEPLOY_FIX, P3, PI } from "../../../test/coding-stand-ins.tsx";
+import codingFootReplaced from "../../../test/plugins/coding-foot-replaced/web.tsx";
 import { codingRoute, SETTINGS as SETTINGS_ROUTE } from "../app-route.ts";
 import { CodingApp, Project } from "../contract.ts";
 import { RailFoot, type RailFootProps } from "../rail-foot.tsx";
@@ -131,11 +133,14 @@ describe("the rail's foot", () => {
 		switched = [];
 	});
 
-	it("shows a decorative Pi mark before Collapse, Things and Settings, no account (desktop)", async () => {
+	it("shows the Pi mark, a link to Home, before Collapse, Things and Settings, no account (desktop)", async () => {
 		page = await opened(DESKTOP);
 		page.render(<Foot />);
 		await waitFor(() => assert.ok(gear() !== null, "⚙ drawn"));
 		const mark = document.querySelector("[data-coding-rail-foot] > [data-coding-pi-mark]");
+		assert.equal(mark?.tagName, "A");
+		assert.equal(mark?.getAttribute("href"), "/");
+		assert.equal(mark?.getAttribute("aria-label"), "Home");
 		assert.equal(mark?.querySelector("svg")?.getAttribute("aria-hidden"), "true");
 		assert.ok(mark?.nextElementSibling?.hasAttribute("data-coding-rail-collapse"), "the mark precedes Collapse");
 		assert.deepEqual(controls(), ["collapse", "things", "⚙"]);
@@ -252,6 +257,56 @@ describe("the rail's foot in the coding app", () => {
 		await shown.user.click(await present(`${gear}[aria-pressed="true"]`));
 		await waitFor(() => assert.equal(shown!.history.url, session));
 		await present("[data-coding-session]");
+		assert.deepEqual(shown.errors, []);
+	});
+});
+
+describe("a redesigned rail foot", () => {
+	let shown: PageStandIns | undefined;
+	afterEach(() => shown?.close(context));
+
+	/** The element `selector` finds, once there. */
+	const present = (selector: string) =>
+		waitFor(() => {
+			const found = document.querySelector<HTMLElement>(selector);
+			assert.ok(found !== null, `${selector} there`);
+			return found;
+		});
+
+	it("replaces RailFootView through Components with replaces: its own collapse, things switch and ⚙ (desktop)", async () => {
+		shown = await codingStandIns(
+			{
+				address: at([PI]),
+				viewport: DESKTOP,
+				facets: [{ name: "coding-foot-replaced", facet: codingFootReplaced }],
+			},
+			context,
+		);
+		const foot = '[data-coding-sidebar] [data-test-my-foot="sidebar"]';
+		await present(`${foot} [data-test-my-settings="off"]`);
+		assert.ok(document.querySelector("[data-coding-rail-foot]") === null, "the built-in foot replaced");
+		await shown.user.click(await present(`${foot} [data-test-my-things="off"]`));
+		await present(`${foot} [data-test-my-things="on"]`);
+		await shown.user.click(await present(`${foot} [data-test-my-collapse]`));
+		await present("[data-coding-sidebar][data-collapsed]");
+		await shown.user.click(await present(`${foot} [data-test-my-collapse]`));
+		await waitFor(() =>
+			assert.ok(document.querySelector("[data-coding-sidebar][data-collapsed]") === null, "expanded again"),
+		);
+		await shown.user.click(await present(`${foot} [data-test-my-settings="off"]`));
+		await present(`[data-coding-place-settings="${PI}"]`);
+		await present(`${foot} [data-test-my-settings="on"]`);
+		assert.deepEqual(shown.errors, []);
+	});
+
+	it("gives the drawer's foot its close (phone)", async () => {
+		shown = await codingStandIns(
+			{ address: at([PI]), viewport: PHONE, facets: [{ name: "coding-foot-replaced", facet: codingFootReplaced }] },
+			context,
+		);
+		await shown.user.click(await present("[data-coding-rail-open]"));
+		await shown.user.click(await present('[data-coding-drawer] [data-test-my-foot="drawer"] [data-test-my-close]'));
+		await waitFor(() => assert.ok(document.querySelector("[data-coding-drawer]") === null, "the drawer closed"));
 		assert.deepEqual(shown.errors, []);
 	});
 });

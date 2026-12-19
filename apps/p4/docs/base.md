@@ -510,7 +510,10 @@ is marked so the next start serves the earlier copy. The Plugins page's source p
   address and its history, links, sheets, popups, the viewport), `testing/` `/v1/testing`'s helpers (`testing/page/`
   `/v1/testing/page`'s). No file is the server's alone yet: `server/` appears with the first. A host's folder imports
   no other host's folder, `shared/` imports none, and no other host's entry reaches a host's folder
-  (`test/api-surface.test.ts`).
+  (`test/api-surface.test.ts`), but through an entry point it loads only to read its names: the server loads
+  `/v1/worker` whole (`NAMED_MODULES` in `server.ts`, about 8 MB once) so that its builds of the worker facets read
+  the names from the module instead of bundling it (about 180 ms at the first worker start after each server start);
+  it calls nothing of it.
 - **Instances:** each process hands plugins its own instance of the base's entry points (`SERVER_MODULES` in
   `server.ts`, `WORKER_MODULES` in `worker.ts`); a contract is no such module: each importer bundles its copy, so
   editing it is a reload of its importers, never a restart. The import rules are [plugins.md](plugins.md) §1.
@@ -569,7 +572,8 @@ Test what a plugin contributes to the base at the lowest tier that runs it: a co
 - **Lazy:** the page base builds at the first page request or apply, base records at the first apply (or once the
   owner holds `ControlPlugins`). A server that served no page and applied nothing has paid for neither.
 - **A worker start** is a fork, a lock, a store and plugin evaluation; the compile cache is flushed, so the next
-  starts warm. The runner's stand-in process (`plugins/runner/test/stand-in.ts`) takes the worker's real IPC envelope
+  starts warm. Facets compile from their code kept in the cache directory's `v8/` (Chord's `CodeCache`, the server's
+  and every worker's: the start message names it), written after a facet's first run. The runner's stand-in process (`plugins/runner/test/stand-in.ts`) takes the worker's real IPC envelope
   from `src/api/v1/shared/control.ts` through `test/worker-control.ts`, without loading all of `/v1/server` per fork.
 - **The composed runner** is recomposed only when the runner or a wrap changes.
 

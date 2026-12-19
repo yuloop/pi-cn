@@ -155,13 +155,13 @@ describe("the app's frame", { skip: BROWSER_SKIP }, () => {
 			const toggle = await browser.box("[data-coding-drawer] [data-coding-things-switch]");
 			assert.ok(mark.x + mark.width < box.x + box.width / 2, "the Pi mark at the drawer's start");
 			assert.ok(toggle.x > box.x + box.width / 2, "the controls at the drawer's end");
-			assert.ok(toggle.width >= 48 && toggle.height >= 48, "the switch keeps its touch target");
+			assert.deepEqual([toggle.width, toggle.height], [32, 32], "Things target on a phone");
 		} finally {
 			await w.close();
 		}
 	});
 
-	it("keeps New, Search and More in the drawer at double text size (narrow phone)", async () => {
+	it("keeps New, Search, More and the footer controls in the drawer at double text size (narrow phone)", async () => {
 		const w = await codingWorld({ ...PHONE, width: 280 });
 		try {
 			const { browser } = w.page;
@@ -172,7 +172,14 @@ describe("the app's frame", { skip: BROWSER_SKIP }, () => {
 			await browser.settled("[data-coding-drawer]");
 			await browser.wait(shown("[data-coding-new-more]"));
 			const rail = await browser.box("[data-coding-rail-scroll]");
-			for (const control of ["[data-coding-new]", "[data-coding-search-toggle]", "[data-coding-new-more]"]) {
+			for (const control of [
+				"[data-coding-new]",
+				SEARCH,
+				NEW_MORE,
+				"[data-command-menu-button]",
+				"[data-coding-things-switch]",
+				"[data-coding-pi-settings]",
+			]) {
 				const box = await browser.box(control);
 				assert.ok(box.width >= 48 && box.height >= 48, `${control} keeps its touch target`);
 				assert.ok(box.x >= rail.x && box.x + box.width <= rail.x + rail.width, `${control} fits without scrolling`);
@@ -664,8 +671,8 @@ describe("the title bar and the app's items", { skip: BROWSER_SKIP }, () => {
 				const chat = `[data-pane-tab="${TRANSCRIPT}"] [role=tab]`;
 				await browser.wait(shown(chat));
 				await checkRailIcons(browser);
-				const tab = await browser.box(chat);
-				const center = tab.y + tab.height / 2;
+				const chatTab = await browser.box(chat);
+				const center = chatTab.y + chatTab.height / 2;
 				const inbox = await browser.box(INBOX);
 				await browser.wait(shown("[data-coding-new]"));
 				const create = await browser.box("[data-coding-new]");
@@ -708,11 +715,32 @@ describe("the title bar and the app's items", { skip: BROWSER_SKIP }, () => {
 				}
 				assert.equal(await browser.evaluate(shown(NEW_MORE)), false, "⋯ hides when the pointer leaves New");
 				await browser.evaluate('document.querySelector("[data-coding-new]").focus()');
-				await browser.wait(shown(NEW_MORE));
-				await browser.click(NEW_MORE);
-				await browser.wait(shown("[data-coding-new-menu]"));
-				await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
-				assert.equal(await browser.evaluate(shown(NEW_MORE)), true, "⋯ stays visible with the menu open");
+				await tab(browser);
+				await browser.wait(shown(`${NEW_MORE}:focus-visible`));
+				const session = `[data-coding-item="${w.loose}"]`;
+				const time = `${session} [data-coding-session-time]`;
+				await browser.wait(shown(time));
+				const timeColor = () =>
+					browser.evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(time)})).color`);
+				const restingColor = await timeColor();
+				for (const [more, menu] of [
+					[NEW_MORE, "[data-coding-new-menu]"],
+					[`${session} [data-coding-more]`, "[data-coding-menu]"],
+				] as const) {
+					await browser.click(more);
+					await browser.wait(shown(menu));
+					await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+					assert.equal(await browser.evaluate(shown(more)), true, "⋯ stays visible with the menu open");
+					for (const type of ["mousePressed", "mouseReleased"])
+						await browser.call("Input.dispatchMouseEvent", { type, x: 1, y: 1, button: "left", clickCount: 1 });
+					// The popup decides where focus goes after its exit animation.
+					await browser.wait(none(menu));
+					await frames(browser);
+					assert.equal(await browser.evaluate(shown(more)), false, `outside click hides ${more}`);
+					assert.equal(await browser.evaluate(none(`${more}:focus`)), true, "the hidden button has no focus");
+				}
+				assert.equal(await browser.evaluate(shown(time)), true);
+				assert.equal(await timeColor(), restingColor, "the time returns to its resting colour");
 				// Where the session works is the composer footer's, not the bar's.
 				await browser.wait(shown("[data-composer-footer] [data-sessions-location]"));
 				assert.equal(await browser.evaluate(none(LOCATION)), true, "no location in the bar");
@@ -761,8 +789,13 @@ describe("the title bar and the app's items", { skip: BROWSER_SKIP }, () => {
 				const search = await browser.box(SEARCH);
 				const settings = await browser.box(`${foot} [data-coding-pi-settings]`);
 				const menu = await browser.box(commands);
-				assert.equal(search.y, (await browser.box("[data-coding-rail-scroll]")).y);
-				assert.ok(menu.x < search.x && menu.y === settings.y);
+				const things = await browser.box(`${foot} [data-coding-things-switch]`);
+				const actions = await browser.box("[data-coding-rail-actions]");
+				assert.equal(actions.y, (await browser.box("[data-coding-rail-scroll]")).y);
+				assert.equal(search.y + search.height / 2, actions.y + actions.height / 2);
+				assert.deepEqual([menu.width, menu.height, menu.y], [32, 32, settings.y]);
+				assert.equal(things.x - (menu.x + menu.width), 8);
+				assert.equal(settings.x - (things.x + things.width), 8);
 				await browser.screenshot(join(SHOTS, `rail-phone-${colorScheme}.png`));
 				assert.equal(
 					await browser.evaluate(none("[data-coding-drawer] :is([data-connection], [data-account])")),

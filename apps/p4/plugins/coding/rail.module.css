@@ -3,7 +3,7 @@
  * depth (its lead, its name with the app it opens in, its end; a session's no lead, its status mark or time at its end),
  * highlighted across the rail's whole width while hovered or selected, its content indented one icon and its gap per
  * level (`--rail-depth`, rail-sections.tsx), so what opens below a place starts under its name, the menus and dialogs.
- * No lines inside the rail: indentation alone says what is below what. Elanor's tokens only. */
+ * No lines between tree rows: indentation alone says what is below what. Elanor's tokens only. */
 
 .rail {
 	/* The rows' inset from the sidebar's or the drawer's edges (coding.module.css `--rail-inset`), inside the scroller. */
@@ -85,13 +85,25 @@
 }
 
 @media (width < 48rem) {
+	/* Center the last button over the wider row menus. */
 	.actions {
-		gap: 0;
+		position: relative;
+		margin-inline-end: var(--semantic-dimension-space-gap-small);
+	}
+
+	/* Span both rail insets and the actions' end margin without moving New. */
+	.actions::after {
+		content: "";
+		position: absolute;
+		inset-block-start: calc(100% + var(--semantic-dimension-space-padding-small));
+		inset-inline-start: calc(-1 * var(--rail-inset));
+		inset-inline-end: calc(-1 * var(--rail-inset) - var(--semantic-dimension-space-gap-small));
+		border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 	}
 
 	.controls > [data-icon-button] {
-		min-block-size: var(--semantic-dimension-size-x-large);
-		min-inline-size: var(--semantic-dimension-size-x-large);
+		block-size: var(--semantic-dimension-size-medium);
+		inline-size: var(--semantic-dimension-size-medium);
 	}
 }
 
@@ -493,6 +505,22 @@
 	white-space: nowrap;
 }
 
+/* A phone's drawer reads at the transcript's size beside it: names in the primary type, their end in the secondary
+ * (the desktop's sidebar keeps the compact pair above). The current row's weight still wins (`aria-current`). */
+@media (width < 48rem) {
+	.line .link,
+	.archiveFold,
+	.archivedText,
+	.inert {
+		font: var(--semantic-typography-ui-primary);
+	}
+
+	.meta {
+		font: var(--semantic-typography-ui-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+}
+
 /* The words a mark shows in place of: out of the layout and out of sight, still read by assistive technology (the row
  * says how long ago it was active). A sibling rule, not `.cell:has(> .status:not(:empty))`: WebKit doesn't match that
  * again when the mark is drawn into a status already laid out (an idle row starting to work), so both showed. */
@@ -517,7 +545,8 @@
 	gap: var(--semantic-dimension-space-gap-x-small);
 }
 
-/* On a desktop each ⋯, including New's, shows while its row is hovered, holds focus or has its menu open.
+/* On a desktop each ⋯, including New's, shows on hover, on keyboard focus or while its menu is open.
+ * Only visible focus keeps the actions shown when the pointer leaves the row.
  * The buttons stay laid out so the row never shifts and ⋯ stays reachable by Tab. A failed mark
  * under ⋯ is out of a pointer's reach then: its row's link and menu say the failure (rail-menu.tsx). */
 @media (hover: hover) and (width >= 48rem) {
@@ -537,15 +566,15 @@
 		opacity: 0;
 	}
 
-	.top:is(:hover, :focus-within) > .more,
+	.top:is(:hover, :has(:focus-visible)) > .more,
 	.top > .more[data-popup-open],
-	.line:is(:hover, :focus-within, [data-popup-open]) .reveal,
+	.line:is(:hover, :has(:focus-visible), [data-popup-open]) .reveal,
 	.reveal:has([data-popup-open]) {
 		opacity: 1;
 	}
 
 	.cell:has(> .reveal [data-popup-open]) > :is(.meta, .status),
-	.line:is(:hover, :focus-within, [data-popup-open]) .cell:has(> .reveal) > :is(.meta, .status) {
+	.line:is(:hover, :has(:focus-visible), [data-popup-open]) .cell:has(> .reveal) > :is(.meta, .status) {
 		opacity: 0;
 	}
 }

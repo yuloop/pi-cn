@@ -25,10 +25,13 @@ import {
 	CodingRailActions,
 	CodingRailRows,
 	CodingRailSections,
+	CodingScreenTitle,
+	RailFootView,
 	RailRowView,
 	RailView,
 	SessionFrame,
 	SessionHere,
+	SessionStripView,
 	StartComposer,
 } from "./contract.web.ts";
 import { FirstSendsHold } from "./first-sends.tsx";
@@ -37,6 +40,7 @@ import { paneCommands } from "./pane-commands.tsx";
 import { codingPlugin } from "./plugin.ts";
 import { ProjectMake } from "./project-make.tsx";
 import { ProjectScreen } from "./project-screen.tsx";
+import { RailFootViewImpl } from "./rail-foot-view.tsx";
 import { InboxSection } from "./rail-inbox.tsx";
 import { railKeys } from "./rail-keys.ts";
 import { PinnedSection } from "./rail-pinned.tsx";
@@ -45,9 +49,11 @@ import { SearchSection } from "./rail-search.tsx";
 import { PlacesSection } from "./rail-sections.tsx";
 import { RailViewImpl } from "./rail-view.tsx";
 import { composeActions, composeRows, composeSections } from "./registries.ts";
+import { CodingScreenTitleImpl } from "./screen-title.tsx";
 import { PlacedSessionFrame } from "./session-frame.tsx";
 import { SessionHere as SessionHereImpl } from "./session-here.tsx";
 import { preholdSession, SessionRowMark, SessionTime } from "./session-rows.tsx";
+import { SessionStripViewImpl } from "./session-strip-view.tsx";
 import { StartComposerImpl } from "./start-composer.tsx";
 
 export default defineFacet((host, self) => {
@@ -72,10 +78,10 @@ export default defineFacet((host, self) => {
 		extendIntoTitleBar: true,
 	});
 	self.contribute(CodingRailSections, [
-		{ id: codingPlugin.id("search"), slot: "header", order: 2, section: SearchSection },
-		{ id: codingPlugin.id("inbox"), slot: "header", order: 4, section: InboxSection },
-		{ id: codingPlugin.id("pinned-section"), order: 10, section: PinnedSection },
-		{ id: codingPlugin.id("places"), order: 50, section: PlacesSection },
+		{ slot: "header", part: codingPlugin.id("search"), order: 2, component: SearchSection },
+		{ slot: "header", part: codingPlugin.id("inbox"), order: 4, component: InboxSection },
+		{ slot: "body", part: codingPlugin.id("pinned-section"), order: 10, component: PinnedSection },
+		{ slot: "body", part: codingPlugin.id("places"), order: 50, component: PlacesSection },
 	]);
 	self.contribute(CodingRailRows, [
 		{ kind: SessionWorkspace.name, mark: SessionRowMark, line: SessionTime, prehold: preholdSession },
@@ -83,9 +89,12 @@ export default defineFacet((host, self) => {
 	self.contribute(Components, [
 		componentOf(RailView, RailViewImpl),
 		componentOf(RailRowView, RailRowViewImpl),
+		componentOf(RailFootView, RailFootViewImpl),
 		componentOf(StartComposer, StartComposerImpl),
 		componentOf(SessionFrame, PlacedSessionFrame),
 		componentOf(SessionHere, SessionHereImpl),
+		componentOf(SessionStripView, SessionStripViewImpl),
+		componentOf(CodingScreenTitle, CodingScreenTitleImpl),
 	]);
 	// In the coding app, Pi puts sessions and projects first; a project, drawn by any app or its own view, puts sessions
 	// first (instructions join when the prompt plugin recommends them); a session, whose configuration kinds are folded,

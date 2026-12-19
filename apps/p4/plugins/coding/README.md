@@ -19,9 +19,12 @@ what the app shows: the rail, the start screen, a session's area, Settings and t
 - **Commands** in Cmd+K: New session, Open settings, Pin session, Unpin session, Rename project…, Archive project,
   Delete project…, Restore project…, Show sidebar, Hide sidebar, Close side panel; and Open row menu (Shift+F10 or the
   ContextMenu key on a focused rail row).
-- **Extension points** for other plugins' pages (`/v1/web/coding`): rail sections (use `slot: "header"` for
-  an icon button, omit it for a group below New), row looks and menu items
+- **Extension points** for other plugins' pages (`/v1/web/coding`; all of Pi Roam's: `pi:ui-extension-points`): rail
+  sections (use `slot: "header"` for an icon button, omit it for a group below New), row looks and menu items
   (`CodingRailSections`, `CodingRailRows`, `CodingRailActions`), and the component tokens `RailView`, `RailRowView`,
+  `RailFootView` (the rail's foot over its model), `SessionStripView` (a session's tabs on a phone, over
+  `useSessionTabs()`, the area's tabs every part of it reads; `useDrawerSwipe` for a drawer of its own),
+  `CodingScreenTitle` (the title bar's title while the rail is out of view), `RailOpenItem` (☰'s title bar item id),
   `StartComposer` (another app starts sessions with it) and `SessionFrame` (another app shows a whole session).
 
 ## For agents
@@ -54,8 +57,9 @@ return workspace;
 - **A row's menu** (right click or ⋯; on a phone ⋯): Pin or Unpin, Open in <app>, New in <place>…, Rename, Move…,
   Copy link, Share…, Disable here or Enable here (a thing from above), plugins' items, Settings, then apart Archive and
   Delete…. Each only where your role allows it.
-- **The rail's foot** has the Pi mark on the left. Beside it are Collapse on desktop or the command menu
-  on a phone. On the right, Things shows each level's things and Settings opens or closes Global settings.
+- **The rail's foot** has the Pi mark on the left, a link to Home, with Collapse beside it on desktop. On a phone, the
+  command menu (⌘) comes first in the group on the right, before Things and Settings.
+  Things shows each level's things and Settings opens or closes Global settings.
   The collapsed sidebar stacks Settings and Expand above the mark.
   The sidebar's width and collapse are kept per person on the device.
 - **The start screen** ("What do you want to do?"): its Where says where the session is made and works: "Work without
@@ -64,7 +68,7 @@ return workspace;
   new session once it is made. Without a model yet, Send keeps the message and asks you to sign in to a provider.
 - **A project**: made from New Project (its folder, model and Private); opening it shows the start composer there.
   Rename, Archive and Delete are its row's ⋯ or Cmd+K's project commands; Archive and Delete of the session shown open
-  the next session at that level.
+  the start composer of its project (or wherever it was).
 - **A session's area**: the transcript (Chat) and the views opened beside it (Files, Terminals, things) in a pane grid
   you drag, split and resize, kept per session; on a phone one view under a strip of tabs. "+" after a pane's tabs
   opens a view; the layers button brings back a thing not shown. In a session frame with a header, **Things · N**
@@ -97,6 +101,7 @@ return workspace;
 - The rail orders projects by name; there is no manual order.
 
 ## More
+The page-side extension points of this plugin and every other, with code: `pi:ui-extension-points`.
 `pi:apps` (the coding app, "Settings screens", "Searching sessions and messages from the rail", "Opening the
 conversation from the Inbox", "The rail's extension points"), `pi:target-api` ("20. Writing an app: the coding app",
 "8. Workspaces and their workspace kinds"), `pi:sessions`. Related plugins: `pi.sessions` (sessions, session
