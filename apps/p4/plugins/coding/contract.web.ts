@@ -1,8 +1,8 @@
 // The coding app's own registries and view tokens (`@earendil-works/p4/v1/web/coding`, target §19, §20).
 // Page-only: entries carry components. The rail's look is two component tokens that only render a headless model
 // (`rail-model.ts`), so every rule lives in the model; a plugin replaces one through `Components`, the first in plugin
-// order winning. The start composer and the session frame are tokens too, so another app starts and shows sessions
-// the way the coding app does.
+// order winning. The start composer, the session frame and its who-is-here chip are tokens too, so another app starts
+// and shows sessions the way the coding app does.
 
 import type {
 	ChildPresence,
@@ -14,7 +14,7 @@ import type {
 	ThingId,
 	WorkspaceId,
 } from "@earendil-works/p4/v1";
-import { type Links, plugin } from "@earendil-works/p4/v1/web";
+import { type Links, type PreHold, plugin } from "@earendil-works/p4/v1/web";
 import type { ComponentType } from "react";
 import { codingPlugin } from "./plugin.ts";
 import type { RailModel } from "./rail-model.ts";
@@ -71,6 +71,8 @@ export type RailRow =
 			readonly kindTitle?: string;
 			readonly from: WorkspaceId | null;
 			readonly letIn: boolean;
+			/** Whether the reader may share it here (`ThingListRow.shares`), which moving it also asks. */
+			readonly shares: boolean;
 			readonly fixed: boolean;
 			/** Kept from a config file (target §8, "Kept things"): no Move or Delete, as a fixed one. */
 			readonly kept: boolean;
@@ -79,22 +81,22 @@ export type RailRow =
 	  };
 
 /**
- * A group of the rail, such as Inbox, Pinned or the tree of places. `section` draws it from the rail's model
- * (a plugin's section draws rows with `RailRowView`, so they open and have the row menu) and holds what it draws: the
- * rail stays mounted for the app's whole life (a phone's drawer keeps it while closed), so what a section holds stays
- * held and its drawer reopens with nothing sent. `model.level(held)` gives every row: the tree alone leaves out
+ * In the header, draw an Elanor IconButton with an accessible label. In the body (the default), draw rows
+ * through `RailRowView` so they open and have the row menu. A supplied title always draws above the group.
+ * Pinned draws its own label only when there are pins.
+ *
+ * A section holds what it draws. The rail stays mounted for the app's whole life, so the phone drawer reopens
+ * with nothing sent. `model.level(held)` gives every row. The tree alone leaves out
  * sessions shown in Pinned. A refused Pinned list draws nothing and the menus offer neither Pin nor Unpin.
  */
 export type CodingRailSection = {
 	/** Its id: `<plugin>.<name>` (`pi.coding.pinned-section`, `pi.coding.places`, `acme.boards.recent`). */
 	readonly id: string;
-	/** Its heading, drawn above it whatever it draws; none: no heading (Pinned draws its own, only with pins). */
-	readonly title?: MessageData;
-	/** Its slot: Inbox 4, Pinned 10, Places 50; ties in plugin order. */
+	/** Within its slot: Search 2, Inbox 4 in the header, Pinned 10, Places 50 in the body. Ties in plugin order. */
 	readonly order: number;
 	/** Draws the section; `root` is the place the rail is drawn from (an Opens with's place, else Pi). */
 	readonly section: ComponentType<{ readonly root: WorkspaceId; readonly model: RailModel }>;
-};
+} & ({ readonly slot: "header"; readonly title?: never } | { readonly slot?: "body"; readonly title?: MessageData });
 
 /**
  * Every plugin's rail sections, by `order`, ties in plugin order; an id contributed twice is reported, the first
@@ -141,6 +143,11 @@ export type CodingRailRow = {
 	readonly line?: ComponentType<{ readonly row: RailRow }>;
 	/** Menu items for rows of this kind. */
 	readonly actions?: readonly RailAction[];
+	/**
+	 * What a press on a row of this kind holds ahead of the screen its link opens (`preHold`, which lingers until the
+	 * screen takes it): called on the press, before its click, beside the rail's own hold of the row's place.
+	 */
+	readonly prehold?: (row: RailRow, preHold: PreHold) => void;
 };
 
 /** Every plugin's row looks by kind: the first in plugin order wins a kind, a second is reported. */
@@ -193,3 +200,9 @@ export type SessionFrameProps = { readonly session: SessionId };
  * address; several on one page keep theirs apart.
  */
 export const SessionFrame = codingWeb.component<SessionFrameProps>("session-frame");
+
+/**
+ * Who is in a session, the chip above its composer (`session-here.tsx`): the others here, how many have access, or,
+ * alone, Share's person-add glyph; its press opens Share.
+ */
+export const SessionHere = codingWeb.component<{ readonly session: SessionId }>("session-here");

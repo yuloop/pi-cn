@@ -4,7 +4,7 @@
 // face's own state, never stored or in the address. A reader inert here (only on the path to where they are present)
 // sees nothing.
 
-import { Button, Text } from "@earendil-works/elanor-react";
+import { Button } from "@earendil-works/elanor-react";
 import {
 	compareNames,
 	type KindName,
@@ -74,6 +74,7 @@ import { ShareRows } from "./share-rows.tsx";
 import { ThingRowSheet } from "./thing-row-sheet.tsx";
 import styles from "./thing-settings.module.css";
 import { PlaceName } from "./thing-title.tsx";
+import { PageHeader } from "./titled-page.tsx";
 import { INFO } from "./workspace-info.ts";
 
 /** Workspace `workspace`'s Settings face, its Manage rows those `manage` names (see the file's head). */
@@ -246,17 +247,11 @@ function Head({ workspace, parent }: { readonly workspace: WorkspaceId; readonly
 	if (info === undefined) return null;
 	const kind = title === undefined ? "" : text(title);
 	return (
-		<div className={styles.head} data-things-head="">
-			<span className={styles.kindIcon}>
-				<Icon />
-			</span>
-			<div className={styles.headText}>
-				<PlaceName workspace={workspace} />
-				<Text className={styles.line}>
-					{info.parent === null || parent === undefined ? kind : t("kindIn", kind, parent)}
-				</Text>
-			</div>
-		</div>
+		<PageHeader
+			Icon={Icon}
+			title={<PlaceName workspace={workspace} />}
+			subtitle={info.parent === null || parent === undefined ? kind : t("kindIn", kind, parent)}
+		/>
 	);
 }
 
@@ -291,11 +286,12 @@ export function HereRowsView({
  * `rows` in groups (`groupRows`), each a kind or, for kinds implementing an interface with a heading, that interface
  * (the add sheet's rule: Anthropic and OpenAI Codex are one "Model provider" group, This device and an SSH host one
  * "Machines"): Settings orders by the name shown, HereRows keeps the kind order. One thing gets its own row, several
- * one row with their count that folds their rows open in place below it. Which groups are open is this list's own
- * state: not stored, not in the address, gone with the face. A thing's tap opens its Settings face (`tap: "settings"`,
- * let in or not) or the thing itself (`tap: "open"`), through the view host, its ⋯ its sheet: with `tap: "open"` and on
- * a row the reader is let in on always, on any other only where its sheet holds an action for the reader (no ⋯ over an
- * empty sheet). Nothing while the kinds' data loads.
+ * one row with their count that folds their rows open in place below it. A thing's own row whose name another row
+ * shares (ignoring case: a document "plan" beside a board "Plan") gets its kind's title at its end.
+ * Which groups are open is this list's own state: not stored, not in the address, gone with the face. A thing's tap
+ * opens its Settings face (`tap: "settings"`, let in or not) or the thing itself (`tap: "open"`), through the view host,
+ * its ⋯ its sheet: with `tap: "open"` and on a row the reader is let in on always, on any other only where its sheet
+ * holds an action for the reader (no ⋯ over an empty sheet). Nothing while the kinds' data loads.
  */
 const KindGroups = memo(function KindGroups({
 	workspace,
@@ -376,10 +372,16 @@ const KindGroups = memo(function KindGroups({
 		return { group, rows, name };
 	});
 	if (order === "name") ordered.sort((a, b) => a.name.localeCompare(b.name));
+	const shared = sharedNames(ordered.map(({ name }) => name));
+	const kindAside = (row: ManagedRow, name: string) => {
+		const kind = names.kind(row.kind);
+		return shared.has(name.toLocaleLowerCase()) && kind !== name ? kind : undefined;
+	};
 	return (
 		<>
 			{ordered.map(({ group, rows: things, name }) => (
 				<GroupRows
+					aside={kindAside}
 					group={group}
 					key={group.key}
 					label={label}
@@ -405,6 +407,18 @@ const KindGroups = memo(function KindGroups({
 	);
 });
 
+/** The names, lower-cased, that more than one of `names` has (ignoring case). */
+function sharedNames(names: readonly string[]): ReadonlySet<string> {
+	const seen = new Set<string>();
+	const shared = new Set<string>();
+	for (const name of names) {
+		const key = name.toLocaleLowerCase();
+		if (seen.has(key)) shared.add(key);
+		else seen.add(key);
+	}
+	return shared;
+}
+
 /** No rows. */
 const NO_ROWS: readonly ManagedRow[] = [];
 
@@ -418,9 +432,10 @@ type RowLabel = (name: string, row: ManagedRow) => ReactNode;
 type RowMore = (row: ManagedRow, name: string) => More | undefined;
 
 /**
- * A group's rows: its one thing's row, else the group's fold (its icon, its title, their count while folded) and, while
- * `open`, its things below it a step in, by name, each with its kind's icon and, in an interface's group, its kind's
- * title at the end where the thing's name isn't that title ("Anthropic").
+ * A group's rows: its one thing's row (`aside` at its end: its kind's title where its name is shared), else the group's
+ * fold (its icon, its title, their count while folded) and, while `open`, its things below it a step in, by name, each
+ * with its kind's icon and, in an interface's group, its kind's title at the end where the thing's name isn't that title
+ * ("Anthropic").
  */
 function GroupRows({
 	group,
@@ -428,11 +443,13 @@ function GroupRows({
 	rows,
 	label,
 	more,
+	aside,
 	onOpen,
 	open,
 	onToggle,
 }: {
 	readonly group: KindGroup;
+	readonly aside: (row: ManagedRow, name: string) => string | undefined;
 	readonly label: RowLabel;
 	readonly rows: readonly ManagedRow[];
 	readonly more: RowMore;
@@ -446,6 +463,7 @@ function GroupRows({
 	if (rows.length === 1 && only !== undefined)
 		return (
 			<ThingRow
+				aside={aside(only, name)}
 				data={{ "data-things-row": only.thing }}
 				label={label}
 				more={more}
@@ -701,7 +719,8 @@ function Manage({
 	if (info?.present !== true) return null;
 	const movable = move !== undefined && info.parent !== null;
 	const opens = offered.includes("opensWith") && choices.length > 0;
-	const moves = movable && offered.includes("move");
+	// A move changes who gets the workspace: only who may share it moves it (`moveWorkspace`'s check).
+	const moves = movable && ready?.can.share !== undefined && offered.includes("move");
 	const archives = movable && offered.includes("archive");
 	const deletes = movable && offered.includes("delete");
 	return (
