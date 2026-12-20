@@ -136,11 +136,6 @@
 	block-size: var(--semantic-dimension-size-icon);
 }
 
-/* Only the rail uses PiMark in monochrome. */
-.footMark [fill] {
-	fill: currentColor;
-}
-
 .collapse {
 	margin: 0;
 }
@@ -199,7 +194,7 @@
 	padding-inline-end: var(--foot-start);
 }
 
-/* Center Settings under Inbox and the row menus. */
+/* Center Settings under the row menus. */
 .drawer .railFoot {
 	flex-wrap: wrap;
 	padding-inline-end: calc(var(--rail-inset) + var(--semantic-dimension-space-gap-small));
@@ -222,13 +217,11 @@
 	pointer-events: none;
 }
 
-/* Inset the dot 1px from the glyph's top and right edges on every button size. */
+/* Anchor the dot to the glyph, independent of the width of the Inbox row. */
 .unseen.inboxDot {
-	--dot-inset: calc(50% - var(--semantic-dimension-size-icon) / 2 + var(--semantic-dimension-border-width-small));
-
 	position: absolute;
-	inset-block-start: var(--dot-inset);
-	inset-inline-end: var(--dot-inset);
+	inset-block-start: var(--semantic-dimension-border-width-small);
+	inset-inline-end: var(--semantic-dimension-border-width-small);
 	inline-size: var(--semantic-dimension-space-padding-small);
 	block-size: var(--semantic-dimension-space-padding-small);
 	box-shadow: 0 0 0 var(--semantic-dimension-border-width-medium) var(--semantic-color-background-canvas);
@@ -749,10 +742,19 @@
 	--fade: 0px;
 }
 
+/* At most 12rem. A percentage here (the row's width less its fades) is ignored as the row sizes itself to its tabs,
+ * which then asked for a cut tab's whole title and left that much empty after the last tab, before +: only a session
+ * too narrow for a 12rem tab inside the fades (beside Chat, + and the menu) caps it by the row. */
 .stripViews .stripTab {
 	flex: none;
 	min-inline-size: 0;
-	max-inline-size: min(12rem, 100% - 2 * var(--fade));
+	max-inline-size: 12rem;
+}
+
+@container coding-session (width < 24rem) {
+	.stripViews .stripTab {
+		max-inline-size: min(12rem, 100% - 2 * var(--fade));
+	}
 }
 
 .stripTab[data-active] {
@@ -1160,9 +1162,10 @@
 	max-inline-size: min(100%, max(50%, var(--dock-control-room)));
 }
 
-/* Share: Elanor's chip with a ghost control's fills and the model picker's type. */
+/* Share: Elanor's chip with a ghost control's fills and the model picker's type. At rest it is filled with the canvas:
+ * it stands over the rows (`.dockLine`), and its words never stand on theirs. */
 .here {
-	--chip-fill: transparent;
+	--chip-fill: var(--semantic-color-background-canvas);
 	--chip-edge: transparent;
 	--share-height: calc(1.075 * var(--semantic-dimension-size-x-small));
 	--share-padding: var(--semantic-dimension-space-padding-medium);

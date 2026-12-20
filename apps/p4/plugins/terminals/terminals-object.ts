@@ -1,9 +1,10 @@
 // `Terminals { session }` on the server: a session's terminals for a person or an agent present in it (`givesTo`).
 // The screens are a list over a private ordered source per session (`ScreenRows`), attached only while a list reads
 // it; it tells each change as the splices of the rows that changed, and a replaced host (a reload) gives its screens
-// whole. Each call naming a terminal checks the caller's access to its machine, read anew: opening, closing and
-// renaming need Use (the agents Work), attaching only Read, so a person who may watch a terminal watches it. Opening
-// checks the machine it opens on. `attach` answers the socket's address signed in once for the calling sign-in.
+// whole. Each call naming a terminal checks the caller's access to its machine, read anew: opening, closing, renaming,
+// sizing and colouring need Use (the agents Work), attaching only Read, so a person who may watch a terminal watches
+// it. Opening checks the machine it opens on. `attach` answers the socket's address signed in once for the calling
+// sign-in. A call cut while it waited (its caller left the session) does nothing irreversible after Chord answered it.
 
 import {
 	type Admission,
@@ -101,10 +102,15 @@ export function serveTerminals(host: FacetHost<P4Principal>): void {
 				if (found === undefined) throw noTerminal(session, terminal);
 				return found;
 			};
-			/** Session `session`'s terminal `terminal`, the machine rule (Use) checked on its machine for the caller. */
+			/**
+			 * Session `session`'s terminal `terminal`, the machine rule (Use) checked on its machine for the caller; refused
+			 * once the call was cut meanwhile (the caller left the session: Chord answered them already, nothing may happen
+			 * after it).
+			 */
 			const usable = async (terminal: TerminalId, ctx: Ctx): Promise<RunningTerminal> => {
 				const found = find(terminal);
 				await checkUse(things, session, found.row.location.machine, caller, ctx);
+				ctx.abortSignal?.throwIfAborted();
 				return found;
 			};
 			return {
@@ -125,6 +131,8 @@ export function serveTerminals(host: FacetHost<P4Principal>): void {
 						opener: caller,
 						...size,
 						scheme: scheme ?? "dark",
+						// Cut while the machine was asked: the call was answered already, nothing opens.
+						cut: ctx.abortSignal,
 					});
 					return { terminal: opened.row.terminal };
 				},
@@ -151,11 +159,24 @@ export function serveTerminals(host: FacetHost<P4Principal>): void {
 					if (front !== undefined && front.kind !== "prompt") {
 						return { kind: "busy", program: front.kind === "job" ? front.name : "" };
 					}
+					// Cut while the machine was asked: the call was answered already, nothing is killed.
+					ctx.abortSignal?.throwIfAborted();
 					await host.close(closing);
 					return CLOSED;
 				},
 				rename: async ({ terminal, name }, ctx) => {
 					await liveHost(running.value).rename(await usable(terminal, ctx), name, ctx);
+					return null;
+				},
+				resize: async ({ terminal, cols, rows, by }, ctx) => {
+					const resizing = await usable(terminal, ctx);
+					if (by.kind === "fit") resizing.resize(cols, rows);
+					else resizing.resizeFor(by.drive, cols, rows);
+					return null;
+				},
+				theme: async ({ terminal, foreground, background }, ctx) => {
+					// The palette, its scheme included, is made from the page's two colours (`terminalPalette`).
+					(await usable(terminal, ctx)).theme({ foreground, background });
 					return null;
 				},
 			};
