@@ -2,7 +2,7 @@
 
 import { announce, IconButton, Stack } from "@earendil-works/elanor-react";
 import type { RequestId } from "@earendil-works/p4/v1";
-import { ChevronLeftIcon, ChevronRightIcon, useMessages, useRequest } from "@earendil-works/p4/v1/web";
+import { ExpandLessIcon, ExpandMoreIcon, useMessages, useRequest } from "@earendil-works/p4/v1/web";
 import { RequestBrowser } from "@earendil-works/p4/v1/web/things";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import styles from "./inbox.module.css";
@@ -45,7 +45,7 @@ export function WaitingSheet({
 				hierarchy="tertiary"
 				onClick={previous}
 			>
-				<ChevronLeftIcon />
+				<ExpandLessIcon />
 			</IconButton>
 			<IconButton
 				aria-label={t("inboxNext")}
@@ -56,20 +56,18 @@ export function WaitingSheet({
 				hierarchy="tertiary"
 				onClick={next}
 			>
-				<ChevronRightIcon />
+				<ExpandMoreIcon />
 			</IconButton>
 		</Stack>
 	);
 	return (
 		<RequestBrowser title={t("inboxWaiting")} navigation={navigation} onClose={onClose}>
-			<div className={styles.requestBody}>
-				{retry && <InboxError onRetry={retry}>{t("inboxLoadFailed")}</InboxError>}
-				{request !== undefined ? (
-					<InboxDetail key={request} request={request} state={state} />
-				) : !retry ? (
-					<NoRequests />
-				) : null}
-			</div>
+			{retry && <InboxError onRetry={retry}>{t("inboxLoadFailed")}</InboxError>}
+			{request !== undefined ? (
+				<InboxDetail key={request} request={request} state={state} />
+			) : !retry ? (
+				<NoRequests />
+			) : null}
 		</RequestBrowser>
 	);
 }

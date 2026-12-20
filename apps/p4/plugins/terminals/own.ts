@@ -24,10 +24,16 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/p4/v1";
-import { MachineId } from "@earendil-works/p4/v1/environments";
+import { type MachineAccess, MachineId } from "@earendil-works/p4/v1/environments";
 import { Location, LocationInput } from "@earendil-works/p4/v1/harness";
 import { TerminalId } from "./contract.ts";
 import { terminalsPlugin } from "./plugin.ts";
+
+/**
+ * What a person may do with a terminal they see: Use, both ways (keys, sizes, colours); Read, watch it. The server's
+ * viewer and the page's view each carry one.
+ */
+export type TerminalAccess = Exclude<MachineAccess, "none">;
 
 /** A terminal's size in cells: its fields, which the attach socket's `resize` checks too. */
 export const TERMINAL_SIZE = { cols: int({ min: 1, max: 1000 }), rows: int({ min: 1, max: 1000 }) };
@@ -112,8 +118,10 @@ export type Closed = Static<typeof Closed>;
 /**
  * A session's terminals for a person or an agent present in the session (the page's pane). `terminals` lists them,
  * oldest first; `screens` every held terminal's screen (an ended one's until its row goes), each changed row told on
- * its own. Opening, attaching, closing and renaming check the machine rule on the terminal's machine in the session for
- * the caller (`checkMachine`): Use for a person. `open` takes its place (`at`), never the server's choice.
+ * its own. Opening, closing and renaming check the machine rule on the terminal's machine in the session for the caller
+ * (`checkMachine`: Use for a person, Work for the agents); attaching needs only Read (`machineAccess`), and a person
+ * with Read alone watches: their socket carries no keys, sizes or colours. `open` takes its place (`at`), never the
+ * server's choice.
  */
 export const Terminals = terminalsPlugin.remote("terminals", {
 	// 3: a terminal's location and `open`'s `at` in either system's spelling (`FolderPath` answered, `LocationInput`

@@ -32,8 +32,10 @@ location, and gives places Session defaults, what new sessions made below them s
   message a person sends the agent carries what was said since it last heard (a `<chat>` block after the sender
   block). Whom a message goes to is each person's own choice in their composer (the transcript plugin's).
 - **Page parts** other plugins place: the folder picker (`LocationPicker`), where a session runs (`SessionLocation`), a
-  session row's status mark (`SessionMark`), the first-login ask (`FirstLogin`), and the move dialog's line "Work in
-  the new place's folder".
+  session row's status mark (`SessionMark`), the first-login ask (`FirstLogin`), a side pane's conversation picker
+  (`ConversationPicker`: the Files and Changes panes choose whose folder or repository they show), and the move
+  dialog's line "Work in the new place's folder". The conversations such a pane can show (`usePaneConversations`): the
+  main one, then each subagent not archived, by name.
 
 ## For agents
 
@@ -83,11 +85,14 @@ await tools.pi__sessions__session__configure({ thinking: "high" });
 - The session's header shows where it runs; with Configure a press is the folder picker, and a pick applies from the
   agents' next request or tool call.
 - A place's Settings has its Session defaults: model and thinking level, Folder, and "Shared with people here". Each
-  row writes only its own field. Override here makes a place's own; Disable here makes new sessions there start from
-  the built-in defaults.
-- The command menu: Rename session, Archive session, Restore session…, Switch session… (the sessions beside this one),
-  Move to project…, Change location…, Set current model as default, Set default model…, Change default location…. Each
-  shows only where you may do it; none has a default key.
+  row writes only its own field. Override here makes a place's own. Its sharing checkbox applies when the defaults
+  are submitted. Disable here makes new sessions there start from the built-in defaults.
+- Type a session title in the command menu to open a session across projects. Commands appear immediately.
+  Session matches appear after a brief pause in typing. **Switch session…** still lists nearby sessions by most
+  recent activity, and you can find it by typing “change session”.
+- The command menu: Rename session, Archive session, Delete session…, Restore session…, Switch session… (the sessions
+  beside this one), Move to project…, Change location…, Set current model as default, Set default model…, Set default
+  thinking level…, Change default location…. Each shows only where you may do it; none has a default key.
 - Without a model provider, the first-login ask offers Sign in (to whoever may make a provider), or says an owner signs
   in.
 
@@ -102,6 +107,10 @@ await tools.pi__sessions__session__configure({ thinking: "high" });
   session (`archive`).
 - A model is chosen only from those the session's providers offer it; a move needs the machine rule (a person's Use, an
   agent's Work) and a folder the machine can place.
+- What people with Read alone on a machine (a session's Participants and Viewers) reach of it in Files, the Changes
+  pane and the prompt lists: the folders where the session's main conversation and each subagent not archived work (a
+  conversation's own location, else the session's), on that machine, live (`place-folders.ts`, the session's source
+  for `pi.files`' `PlaceFolders`): a move takes them along, an archived subagent's folder drops out.
 - Where a session starts: an asked location (refused if the maker may not use its machine); else a usable preset;
   else a scratch folder on This device; else nowhere. A scratch folder is `<scratch root>/<session id>` on the
   machine; nothing removes it, and a forked or duplicated session works in the same one.

@@ -1,6 +1,9 @@
 // One terminal shown on the page: its attach socket feeding a libghostty-vt terminal drawn into DOM rows.
 // Each socket starts with a snapshot, which makes the terminal anew. Its size in cells and the page's colours are told
-// to the server. The page's terminal never answers the program: the server's own terminal does.
+// to the server. The page's terminal never answers the program: the server's own terminal does. A person who may only
+// watch (Read on its machine) sends nothing: no keys, no size, no colours (the server would drop them anyway). Their
+// terminal keeps the program's size, drawn whole: where that is larger than the box, the screen pans (`data-pans`: the
+// browser scrolls it, the wheel and fingers its own, not the scrollback).
 
 import type { ConnectionState, Context } from "@earendil-works/p4/v1";
 import type { Action } from "@earendil-works/p4/v1/web";
@@ -9,6 +12,7 @@ import type { Colors, Ghostty, KeyInput, VtTerminal } from "./ghostty.ts";
 import { ghosttyOf } from "./ghostty-module.ts";
 import { KeyboardInput } from "./keyboard-input.ts";
 import { type Applied, OutputPump } from "./output-pump.ts";
+import type { TerminalAccess } from "./own.ts";
 import { PointerInput } from "./pointer-input.ts";
 import { Screen } from "./screen.ts";
 import { SelectionHold } from "./selection-hold.ts";
@@ -19,6 +23,7 @@ import type { StickyModifiers } from "./typed-change.ts";
 
 /** What a terminal view hands its session: the terminal's attach, its elements, the key row and the state shown. */
 export type TerminalSessionOptions = {
+	readonly access: TerminalAccess;
 	/** A fresh single-use address of the terminal's attach socket (`Terminals.attach`). */
 	readonly attach: (context: Context) => Promise<{ readonly url: string }>;
 	/** The view's latest `useAction` `overlap`, through which each attach is asked. */
@@ -36,7 +41,7 @@ export type TerminalSessionOptions = {
 	readonly onState: (state: ConnectionState) => void;
 	/**
 	 * The terminal can't be shown, for good: libghostty-vt didn't load (nothing can draw it), or its attach was refused
-	 * (no Use on its machine, the terminal gone). The session stopped connecting.
+	 * (no access to its machine, the terminal gone). The session stopped connecting.
 	 */
 	readonly onFailed: (error: unknown) => void;
 };
@@ -119,6 +124,7 @@ export class TerminalSession {
 			send,
 			arrow: (code) => this.#keyboard.key({ code, key: code }),
 			selected: () => this.#hold.selection() !== undefined,
+			pans: () => options.area.hasAttribute("data-pans"),
 			scrolled: () => {
 				this.#hold.release();
 				this.#schedule(false);
@@ -132,6 +138,8 @@ export class TerminalSession {
 		const { content, area } = this.#options;
 		this.#screen.measure();
 		this.#resize.observe(content);
+		// A watcher's content keeps the program's size: the box around it is what changes.
+		if (this.#options.access === "read") this.#resize.observe(area);
 		this.#paint();
 		this.#stops.push(
 			watchTheme(() => {
@@ -253,6 +261,7 @@ export class TerminalSession {
 				const { cell } = this.#screen;
 				vt.resize(applied.cols, applied.rows, cell.width, cell.height);
 				this.#full = true;
+				if (this.#options.access === "read") this.#fitWatched(vt);
 				return;
 			}
 			case "bytes":
@@ -282,7 +291,7 @@ export class TerminalSession {
 
 	/** Tells the server the page's colours (it derives the same palette, its scheme too, answering colour queries). */
 	#sendTheme(): void {
-		this.#socket.message({ type: "theme", ...this.#page });
+		if (this.#options.access === "use") this.#socket.message({ type: "theme", ...this.#page });
 	}
 
 	/** Tells the view the state: connected once the socket is open and its snapshot is in the terminal. */
@@ -297,7 +306,7 @@ export class TerminalSession {
 	 * program's now.
 	 */
 	#send(bytes: Uint8Array): void {
-		if (!this.#socket.open || !this.#snapshotted) return;
+		if (this.#options.access === "read" || !this.#socket.open || !this.#snapshotted) return;
 		this.#pointer.stopFling();
 		this.#hold.release();
 		this.#vt?.scroll("bottom");
@@ -305,10 +314,17 @@ export class TerminalSession {
 		this.#socket.send(bytes);
 	}
 
-	/** Sizes the terminal to its box; the server resizes the program's terminal, the last resize winning. */
+	/**
+	 * Sizes the terminal to its box; the server resizes the program's terminal, the last resize winning. A watcher's
+	 * terminal keeps the program's size (`#fitWatched`).
+	 */
 	#fit(): void {
 		const vt = this.#vt;
 		if (vt === undefined || this.#stopped) return;
+		if (this.#options.access === "read") {
+			this.#fitWatched(vt);
+			return;
+		}
 		// A view not shown (the phone's other view, a pane's tab behind another) has no box: the program keeps its size.
 		const { content } = this.#options;
 		if (content.clientWidth === 0 || content.clientHeight === 0) return;
@@ -319,6 +335,18 @@ export class TerminalSession {
 		vt.resize(cols, rows, cell.width, cell.height);
 		this.#socket.message({ type: "resize", cols, rows });
 		this.#schedule(true);
+	}
+
+	/** A watcher's content at the program's size (`vt`'s), and whether its box pans over it (`data-pans`). */
+	#fitWatched(vt: VtTerminal): void {
+		const { content, area } = this.#options;
+		// The cell as the font draws it now (a web font may have come in since the start): drawn anew if it changed.
+		const before = this.#screen.cell;
+		this.#screen.measure();
+		if (this.#screen.cell.width !== before.width || this.#screen.cell.height !== before.height) this.#schedule(true);
+		content.style.setProperty("--term-cols", String(vt.cols));
+		content.style.setProperty("--term-rows", String(vt.rows));
+		area.toggleAttribute("data-pans", area.scrollWidth > area.clientWidth || area.scrollHeight > area.clientHeight);
 	}
 
 	#schedule(all: boolean): void {

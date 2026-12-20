@@ -97,8 +97,10 @@ export const messages = sessionsPlugin.messages({
 		// Move to project… (`move-session.tsx`).
 		renameSession: "Rename session",
 		archiveSession: "Archive session",
+		deleteSession: "Delete session…",
 		restoreSession: "Restore session…",
 		switchSession: "Switch session…",
+		changeSession: "Change session",
 		moveSession: "Move to project…",
 		sessionsHere: "Sessions here",
 		renameNamed: (name: string) => `New name for “${name}”`,
@@ -120,11 +122,16 @@ export const messages = sessionsPlugin.messages({
 		usePath: (path: string) => `Use ${path}`,
 		makeDefault: "Set current model as default",
 		defaultModel: "Set default model…",
+		defaultThinking: "Set default thinking level…",
 		defaultLocation: "Change default location…",
 		defaultForNew: "Default for new sessions here",
 		defaultsWhere: "Set the defaults of",
 		/** A failure's words as they came, the heading of a page that couldn't list. */
 		errorText: (text: string) => `${text}`,
+		// A side pane's choice of the conversation it shows (`conversation-picker.tsx`): its name for screen readers, and
+		// the main conversation's item.
+		paneConversation: "Conversation",
+		mainConversation: "Main conversation",
 		// How long ago (`time-ago.ts`) for under a minute, where a count would read "0m".
 		underAMinute: "now",
 	},

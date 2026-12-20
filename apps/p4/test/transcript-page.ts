@@ -147,10 +147,21 @@ export async function frames(browser: Browser, count = 2): Promise<void> {
 /** The top edge's state: `more` (earlier entries to load), `loading`, or `start`; null before the rows show. */
 const EDGE = `(document.querySelector("[data-transcript-edge]")?.dataset.transcriptEdge ?? null)`;
 
+/** Whether the transcript's first row (its top edge) is drawn and in the scroller's viewport. */
+export const EDGE_SHOWN = `(() => {
+	const s = document.querySelector("[data-transcript-scroller]");
+	const edge = s?.querySelector('[data-row-key="edge"]');
+	if (edge == null) return false;
+	const top = edge.getBoundingClientRect().top - s.getBoundingClientRect().top;
+	return top >= 0 && top < s.clientHeight;
+})()`;
+
 /**
  * Loads the whole conversation: unless its start is loaded, leaves following the end (a reader's wheel turn: a script's
- * scroll alone is pinned back to the end), then puts the list at its top until the start is loaded. Each page must
- * arrive (the content grows, or the start shows) within the wait's time, else it throws.
+ * scroll alone is pinned back to the end), then puts the list at its top until the start is loaded (the list draws more
+ * of its rows above as the top nears them, then asks for earlier pages). Each step must arrive (the content grows, or
+ * the start shows) within the wait's time, else it throws. It ends at the list's top, its first row in view and the
+ * scroll at rest.
  */
 export async function loadAll(browser: Browser): Promise<void> {
 	if ((await browser.evaluate<string | null>(EDGE)) === "start") return;
@@ -164,6 +175,9 @@ export async function loadAll(browser: Browser): Promise<void> {
 			`${EDGE} === "start" || (${EDGE} !== "loading" && document.querySelector("[data-transcript-scroller]").scrollHeight > ${height})`,
 		);
 	}
+	await browser.evaluate(`document.querySelector("[data-transcript-scroller]").scrollTop = 0`);
+	await browser.wait(EDGE_SHOWN);
+	await rest(browser);
 }
 
 /** Whether the to-end button shows (the transcript is `away` from the end, or the button stays after a press). */

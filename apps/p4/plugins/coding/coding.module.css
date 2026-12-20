@@ -15,6 +15,8 @@
 	/* Keep the whole shared row when the shell supplies a height (even 0px). Only in a browser
 	 * is the height absent, making this variable invalid so the free rail below falls back to zero. */
 	--host-title-row: calc(var(--title-row-block-size) + 0 * var(--titlebar-area-height));
+	/* The row's whole height, also where the rail takes the row's room (`data-row-free`, below). */
+	--app-title-row: var(--title-row-block-size, 0px);
 
 	display: flex;
 	flex: 1;
@@ -256,6 +258,11 @@
 	padding: var(--semantic-dimension-space-padding-x-large);
 }
 
+/* A hosted start uses the transcript column's side padding, like the app's own start screen. */
+.inset:has(.startPlace) {
+	padding-inline: 0;
+}
+
 /* The window's title row's room at the top of a screen or the rail, as tall as the row the chrome publishes (none
  * where it draws its own bar): empty, and the window drags from it (`--app-region`, the host bridge's stand-in for CSS
  * `app-region`, inherited: on this element alone, never on the screen around its content). */
@@ -272,6 +279,29 @@
 	inset-block-start: 0;
 	z-index: 1;
 	background: inherit;
+}
+
+/* Beside a session's tabs gone up into the row (`data-title-row="up"`, the layout's), the compact rail's room in the
+ * row takes the tabs' band fill and their foot hairline, and its border starts at that hairline, so the row reads as
+ * one bar across the window: in a shell its mark stands on that bar; in a browser the rail's top lies in the row
+ * itself. A border can't be covered by content, so fill, hairline and border are the rail's own backgrounds; the
+ * spacer inherits them (sized to its box, the row's height) to cover what scrolls under it, and the rail's top gap
+ * moves below the spacer to keep the two flush. The border's image is one vertical gradient, sliced 1px at the sides
+ * only, so it draws on whichever side is the inline end. */
+.app:has([data-title-row="up"]) .sidebar[data-collapsed] {
+	--band: var(--semantic-color-background-surface);
+	--foot: calc(var(--app-title-row) - var(--semantic-dimension-border-width-default));
+	padding-block-start: 0;
+	background:
+		linear-gradient(var(--semantic-color-border-secondary), var(--semantic-color-border-secondary)) 0 var(--foot) /
+		100% var(--semantic-dimension-border-width-default) no-repeat,
+		linear-gradient(var(--band), var(--band)) top / 100% var(--foot) no-repeat,
+		var(--semantic-color-background-canvas);
+	border-image: linear-gradient(var(--band) var(--foot), var(--semantic-color-border-secondary) var(--foot)) 0 1;
+}
+
+.app:has([data-title-row="up"]) .sidebar[data-collapsed] > .titleRow {
+	margin-block-end: var(--semantic-dimension-space-gap-small);
 }
 
 /* The rail's swipe (drawer-swipe.ts): a mostly horizontal drag is the drawer's even when it cannot cancel the touch (one
@@ -501,6 +531,21 @@
 	overflow: auto;
 }
 
+/* Settings and Inbox meet the title row even when only the list is open. A separate bar draws its own divider. */
+.titleRow:has(+ .inset > .splitScreen) {
+	border-block-end: min(var(--title-row-block-size, 0px), var(--semantic-dimension-border-width-default)) solid
+		var(--semantic-color-border-secondary);
+}
+
+/* Keep the vertical padding inside each pane so its content scrolls right up to the divider. */
+.inset:has(> .splitScreen) {
+	padding-block: 0;
+}
+
+.splitScreen > * {
+	padding-block: var(--semantic-dimension-space-padding-x-large);
+}
+
 /* Settings and Inbox keep both panes scrollable on a desktop. The rail can leave the app too narrow for both. */
 .inset:has(> [data-coding-split]) {
 	container: coding-split / inline-size;
@@ -566,7 +611,11 @@
 	min-inline-size: 0;
 	min-block-size: 0;
 	block-size: 100%;
-	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* No band between the transcript and the dock: the rows scroll on down to the composer's top edge. */
+.conversation > .notice {
+	margin-block-end: var(--semantic-dimension-space-gap-small);
 }
 
 /* A view of the area (a side entry, a thing) filling its pane, which scrolls it. In the pane grid its content starts
@@ -617,6 +666,12 @@
 	isolation: isolate;
 }
 
+/* Enlarge only the touch targets. Elanor's compact density keeps the icons and fills small. */
+.strip [data-icon-button] {
+	min-inline-size: var(--semantic-dimension-size-medium);
+	min-block-size: var(--semantic-dimension-size-medium);
+}
+
 /* Under the tabs, so the active one meets its view without a line between them. */
 .strip::after {
 	content: "";
@@ -647,9 +702,9 @@
 
 /* Only the views scroll. Leave room inside the fades for the entire tab, including its close target. */
 .stripViews {
-	--fade: var(--semantic-dimension-space-padding-small);
-	--fade-start: #000;
-	--fade-end: #000;
+	--fade: var(--semantic-dimension-size-scroll-area-fade);
+	--fade-start: 0px;
+	--fade-end: 0px;
 	display: flex;
 	min-inline-size: 0;
 	overflow-x: auto;
@@ -658,19 +713,19 @@
 	scroll-padding-inline: var(--fade);
 	mask-image: linear-gradient(
 		to right,
-		var(--fade-start),
-		#000 var(--fade),
-		#000 calc(100% - var(--fade)),
-		var(--fade-end)
+		transparent,
+		var(--semantic-color-background-canvas) var(--fade-start),
+		var(--semantic-color-background-canvas) calc(100% - var(--fade-end)),
+		transparent
 	);
 }
 
 .stripViews[data-fade-start] {
-	--fade-start: transparent;
+	--fade-start: var(--fade);
 }
 
 .stripViews[data-fade-end] {
-	--fade-end: transparent;
+	--fade-end: var(--fade);
 }
 
 .stripViews::-webkit-scrollbar {
@@ -784,6 +839,11 @@
 }
 
 @media (forced-colors: active) {
+	.stripViews {
+		--fade: 0px;
+		mask-image: none;
+	}
+
 	.stripTab[data-active]::before {
 		border-block-start-color: Highlight;
 		forced-color-adjust: none;
@@ -1041,6 +1101,51 @@
 .dockLine:not(:has([data-coding-here], [data-subagents-bar])),
 .dockStart:not(:has([data-subagents-bar])) {
 	display: none;
+}
+
+/* The row stands over the transcript's lower edge, not in a band of its own: rows scroll on under it down to the
+ * composer's top edge (no room above the composer: its 6px left out), fading out behind it into the canvas
+ * (`::before`). The list keeps the row's height and a gap as room at its end (`--transcript-dock-overlap`, read by the
+ * list's rows box and its to-end button), so its last row ends above the row. The dock is its containing block
+ * (`dock.module.css`). */
+.dockLine + [data-composer] {
+	padding-block-start: 0;
+}
+
+.dockLine:has([data-coding-here], [data-subagents-bar]) {
+	position: absolute;
+	/* 8px above the composer, as the dock's own gap. */
+	inset-block-end: calc(100% + var(--semantic-dimension-space-gap-small));
+	inset-inline: 0;
+	z-index: 3;
+	isolation: isolate;
+	pointer-events: none;
+}
+
+.dockLine > * {
+	pointer-events: auto;
+}
+
+.dockLine::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	/* Down to the composer's top edge, across the gap below the row. */
+	inset-block: calc(-1 * var(--semantic-dimension-space-padding-xxx-large))
+		calc(-1 * var(--semantic-dimension-space-gap-small));
+	inset-inline: calc(-1 * var(--transcript-column-padding, 0px));
+	background-color: var(--semantic-color-background-canvas);
+	/* As the list's top fade (`plain-list.module.css`): solid only at the composer's edge, thinning fast above it. */
+	mask-image: linear-gradient(transparent, rgb(0 0 0 / 0.2) 45%, rgb(0 0 0 / 0.55) 80%, #000);
+	pointer-events: none;
+}
+
+.conversation:has(.dockLine :is([data-coding-here], [data-subagents-bar])) {
+	--transcript-dock-overlap: calc(
+		var(--semantic-dimension-size-small) +
+		2 *
+		var(--semantic-dimension-space-gap-small)
+	);
 }
 
 .dockStart {

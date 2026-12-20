@@ -190,7 +190,8 @@ with none. It is given only while the session's objects are live.
 - **`HeldThing`** is `{ thing, workspace, depth, kind, implements, ref, granted }`. `granted` is the grant as published:
   it decides what to offer. `ref` is the agent's live reference: it decides at the call.
 - **No tick, not held:** the agents need a tick on a thing to hold it: their rung there (Editor of their own session;
-  at most Participant on things from above, target §11) must reach a tick `for` agents. The party is `{ kind: "agent",
+  at most Participant on things from above, target §11, but for a kind's `here` ticks, read by Editor there) must reach
+  a tick `for` agents. The party is `{ kind: "agent",
   session }`, the session's agents (a role row, an author).
 - **No part:** `thingHarness(self, Kind)` registers a kind on the worker. A kind implementing an interface registers on
   every host. `thingHarness(self, Interface, part)` gives one part over every kind implementing it (`InterfaceHeld`).
@@ -257,23 +258,8 @@ with a note after it.
 ### Inputs from server code
 
 A plugin's server code puts an input in front of a session's agent (a widget's send, a webhook's news) through the
-harness's `SessionInputs { session }` (`/v1/harness`), served on the session's worker for the server alone: its
-`submit({ conversation?, text, author, entry?, requestId, whenBusy? })` is `SessionHarness.submit` (`inputs.ts`). The
-author is the caller's decision: `{ kind: "plugin", plugin, name }` for the plugin's own news, a person only where
-the plugin took them from their own signed-in call. `entry` places the input as the plugin's own entry kind, drawn by
-its `entryRenderer` as that author's message (target §6, "Who sent an input"; recipes.md "I want to put an input in
-front of a session's agent from server code"). Reach it as the server through `ServerRuntime`'s host:
-
-```ts
-// html-widgets/sends.ts: a widget's send, by the person whose signed-in frame sent it
-await host.root(async (root) =>
-	(await root.get(SessionInputs, { session })).submit({
-		text: tag("widget-send", { widget, name, version: String(version) }, json), // its values and markup escaped
-		author: { kind: "person", person: principal.person, name: principal.name },
-		entry: { kind: WidgetSend.kind, data: { widget, name, version, json } },
-		requestId: `${widget}:${requestId}`, // per widget: one widget's send never passes for another's
-	}, root), ctx);
-```
+sessions plugin's `SessionControl { session }` ([sessions.md](sessions.md), "Server code and a session"), as the
+server: its `send` is `SessionHarness.submit` with the author the server code decided.
 
 ### Tools
 
@@ -469,9 +455,11 @@ switchesTools(self, DocsToolsKind, { description, instructions, names: DOCS_SWIT
 
 // web.tsx: its Settings part and make form, worded as the coding tools' are: the kind's note, one row per switch in a
 // person's words (a line under it where there is something to know), then "Agents pick their own tools" (`manage`)
+// CheckRow comes from /v1/web. It collects the make form's choices for submit. Settings applies switches on change.
 switchesPage(self, DocsToolsKind, {
 	title: messages.message("kindTitle"),
 	icon: DescriptionIcon,
+	makeRow: CheckRow,
 	note: messages.message("toolsNote"), // "Agents read Pi Roam's documentation and every plugin's, to learn …"
 	hiddenLine: messages.message("toolsHidden"), // "Disabled here: agents here and below get no docs tools."
 	switches: DOCS_SWITCHES,

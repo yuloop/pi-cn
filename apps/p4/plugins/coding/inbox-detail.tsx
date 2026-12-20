@@ -3,16 +3,10 @@
 import { Button, Link, Stack, Text } from "@earendil-works/elanor-react";
 import type { RequestId, RequestView } from "@earendil-works/p4/v1";
 import { ChevronLeftIcon, InfoIcon, RequestSheet, useMessages, type useRequest } from "@earendil-works/p4/v1/web";
+import { TranscriptEntryLink } from "@earendil-works/p4/v1/web/transcript";
 import { type ReactNode, useEffect, useRef } from "react";
 import styles from "./inbox.module.css";
-import {
-	InboxEmpty,
-	InboxError,
-	RequestAge,
-	useConversationHref,
-	useInboxAsker,
-	useInboxPlace,
-} from "./inbox-parts.tsx";
+import { InboxEmpty, InboxError, InboxSource, RequestAge, requestEntry, useInboxSource } from "./inbox-parts.tsx";
 import { messages } from "./messages.ts";
 
 export function InboxDetail({
@@ -48,46 +42,48 @@ export function InboxDetail({
 	if (unavailable)
 		return detail(<InboxEmpty icon={<InfoIcon aria-hidden="true" />}>{t("requestUnavailable")}</InboxEmpty>);
 	if (failed) return detail(<InboxError onRetry={retry}>{t("requestLoadFailed")}</InboxError>);
+	const entry = view && requestEntry(view);
 	return detail(
 		<RequestSheet
 			state={state}
-			requester={view && <Requester view={view} />}
-			navigation={view?.available && view.conversation && <OpenConversation origin={view.conversation} />}
+			requester={view && <Requester view={view} icon={state.icon} />}
+			navigation={
+				entry && (
+					<TranscriptEntryLink {...entry}>
+						{(href) => (
+							<Text className={styles.requestContext}>
+								<Link href={href} variant="inherit">
+									{t("requestOpenConversation")}
+								</Link>
+							</Text>
+						)}
+					</TranscriptEntryLink>
+				)
+			}
 		/>,
 	);
 }
 
-function Requester({ view }: { readonly view: RequestView }) {
+function Requester({
+	view,
+	icon,
+}: {
+	readonly view: RequestView;
+	readonly icon: ReturnType<typeof useRequest>["icon"];
+}) {
 	const { t } = useMessages(messages);
-	const place = useInboxPlace();
-	const { Icon, name } = useInboxAsker(view);
+	const source = useInboxSource();
 	return (
-		<Stack align="center" direction="row" gap="small">
-			<Icon />
-			<Stack gap="xxSmall">
-				<strong>{name}</strong>
-				<Text className={styles.requestContext}>
-					{place(view)} <span aria-hidden="true">{"·\u00a0"}</span>
-					{view.outcome === null ? (
-						<RequestAge at={view.raisedAt} />
-					) : (
-						<time dateTime={new Date(view.outcome.at).toISOString()}>{t("inboxClosedAt", view.outcome.at)}</time>
-					)}
-				</Text>
-			</Stack>
-		</Stack>
-	);
-}
-
-function OpenConversation({ origin }: { readonly origin: NonNullable<RequestView["conversation"]> }) {
-	const href = useConversationHref(origin);
-	const { t } = useMessages(messages);
-	if (!href) return null;
-	return (
-		<Text className={styles.requestContext}>
-			<Link href={href} variant="inherit">
-				{t("requestOpenConversation")}
-			</Link>
-		</Text>
+		<InboxSource
+			source={source(view)}
+			icon={icon}
+			time={
+				view.outcome === null ? (
+					<RequestAge at={view.raisedAt} />
+				) : (
+					<time dateTime={new Date(view.outcome.at).toISOString()}>{t("inboxClosedAt", view.outcome.at)}</time>
+				)
+			}
+		/>
 	);
 }
