@@ -169,6 +169,40 @@ export const PublicAddresses = thingsPlugin.registry<PublicAddress | null, reado
 	{ version: 3 },
 );
 
+/**
+ * What a relay says of a Pi id: `notClaimed`, no relay knows the id (or the route asked with it is no page's); else
+ * the answering relay (`relay`, the answering plugin's declared name: a plugin naming another relay is its own
+ * responsibility, plugins being the owner's code): `pi`, a Pi this Pi's sign-in at the relay lists, named in the
+ * relay's own terms (`pi`, each field a text the relay defines); `signedOut`, this Pi isn't signed in to the relay (or
+ * must sign in again); `unreachable`, the relay could not be asked.
+ */
+export type PiLookUp =
+	| { readonly kind: "notClaimed" }
+	| { readonly kind: "pi"; readonly relay: PluginName; readonly pi: { readonly [field: string]: string } }
+	| { readonly kind: "signedOut" | "unreachable"; readonly relay: PluginName };
+
+/**
+ * A relay plugin's side of the Pis reached through its relay. `lookUp`: what the relay says of Pi id `pi`,
+ * `undefined` when it doesn't know the id (another relay may). Opening a Pi and listing the relay's Pis join this
+ * object later.
+ */
+export type PiRelay = {
+	lookUp(pi: string, context: Context): Promise<Exclude<PiLookUp, { readonly kind: "notClaimed" }> | undefined>;
+};
+
+/**
+ * The relays Pis are reached through: each relay plugin's `PiRelay`, composed as Chord's `Authenticators` into one
+ * whose `lookUp` asks them in plugin order until one answers (a relay that throws reported and skipped, none started
+ * once the context is aborted), and answers `notClaimed` when none does or the route the Pi is opened at is no page's
+ * (a dot segment, or under the base's prefixes `/_pi-roam/` and `/_p4/`, its first segment decoded; then no relay is
+ * asked). Contributors: the relay plugins; consumer: the host bridge's command `pi-look-up`, which the desktop apps ask
+ * which Pi a deep link opens.
+ */
+export const PiRelays = thingsPlugin.registry<
+	PiRelay,
+	{ lookUp(pi: string, route: string, context: Context): Promise<PiLookUp> }
+>("pi-relays", { version: 1 });
+
 /** A verified group snapshot. Memberships name the subjects enrolled in the same scope. */
 export const PluginGroupSnapshot = obj({
 	source: PluginRosterScope,
@@ -521,7 +555,8 @@ export const ThingsStore = thingsPlugin.local("store", {
 	// and the two internal Role and Make raises (no stored changes).
 	// 32: `setPushed` takes every field a step answered at once. 33: `readRequest` can select an exact card. 34: a push
 	// step's claim is its caller's (`pushStep`, `endPushStep` by `claim`). 35: `inviteLink`. 36: its `caller`.
-	version: 36,
+	// 37: `setRung` and `setRoleExtra`, each changing one part of a role row.
+	version: 37,
 	params: {},
 	members: {
 		...RUNS_MEMBERS,
@@ -691,8 +726,8 @@ export const ThingsStore = thingsPlugin.local("store", {
 		/**
 		 * Sets `party`'s role row at `workspace`, or on `thing` (living or coming down there): `role` a rung or `none`,
 		 * `extras` plugin roles; written by `source` (`manual` by hand, the system, an invite) and set by `by` (Share's
-		 * "Why?"). One row per party and place or thing, replaced. A row for a session's agents outside their session makes
-		 * that session Private in the same commit (target §11, "A setup agent"). With `caller` (`Workspace.setRole`),
+		 * "Why?"). One row per party and place or thing, replaced: server code's. A row for a session's agents outside
+		 * their session makes that session Private in the same commit (target §11, "A setup agent"). With `caller`,
 		 * checked at the write's turn: Share there (Admin, and Admin on the thing for a thing's row), a party the pickers
 		 * offer, a workspace-managed group only in its subtree, never the owner's row at Pi.
 		 */
@@ -703,6 +738,39 @@ export const ThingsStore = thingsPlugin.local("store", {
 				party: Party,
 				role: Role,
 				extras: opt(arr(str({ max: 200 }))),
+				source: Source,
+				by: Source,
+				caller: opt(Caller),
+			}),
+		),
+		/**
+		 * Sets `party`'s rung at `workspace`, or on `thing` there, keeping the rest of its row (`RoleWrites.held`; no plugin
+		 * role with `none`): `Workspace.setRole`, checked as `setRole`.
+		 */
+		setRung: method(
+			obj({
+				workspace: WorkspaceId,
+				thing: opt(ThingId),
+				party: Party,
+				role: Role,
+				source: Source,
+				by: Source,
+				caller: opt(Caller),
+			}),
+		),
+		/**
+		 * Adds plugin role `extra` to `party`'s row at `workspace`, or on `thing` there (`on`), or takes it off, keeping the
+		 * rest (`RoleWrites.held`): a party with no row of its own there gets one with its role there
+		 * (`Workspace.setRoleExtra`, checked as `setRole`), and none is written for a role already as asked; refused for a
+		 * party with no role there, and for an `extra`, on or off, neither offered there nor held by its row there.
+		 */
+		setRoleExtra: method(
+			obj({
+				workspace: WorkspaceId,
+				thing: opt(ThingId),
+				party: Party,
+				extra: str({ max: 200 }),
+				on: bool(),
 				source: Source,
 				by: Source,
 				caller: opt(Caller),

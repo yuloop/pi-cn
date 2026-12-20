@@ -326,7 +326,7 @@ list of places is counted separately: nothing drawn waits for its answer.
 
 - Page-wide data (the person, Pi, the owner's plugins) is a `pageHold(self, Hold)`: a component that holds through
   `useHeld` and renders nothing, rendered by the frame from the page's start. It goes out in the first wave.
-  The things plugin holds `PublicBase` this way: Copy link in a view or the coding rail reads the same live
+  The things plugin holds `PublicBase` this way: Copy link in a view and drags from the coding rail read the same live
   reference through `usePublicHref()` without fetching it on each open. The hook answers `undefined` until that
   answer is in, and Copy link is offered only then (the command menu, open meanwhile, offers it once it is); a drag
   carrying a link (a rail row, a sent chip) uses the page's own address until then, never held back.
@@ -1249,7 +1249,7 @@ type PlaceEntry = {
 };
 ```
 
-`order` is on a registry only where its owner's entries sit among the plugins' (the coding rail's Search 2, Inbox 4,
+`order` is on a registry only where its owner's entries sit among the plugins' (the coding rail's Search 2,
 Pinned 10, Places 50; This Pi's Plugins 10, Policy 11: each owner documents its numbers with the registry, so a plugin
 places itself between them); everywhere else entries come in plugin order. The place registries: `CodingRailSections`
 (`/v1/web/coding`: the rail's `header` and `body`), `SessionParts` (`/v1/web/transcript`: a session frame's `header`, a

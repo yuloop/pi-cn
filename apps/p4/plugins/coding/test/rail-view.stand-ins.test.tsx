@@ -1,8 +1,8 @@
 // The rail's views (`rail-view.tsx`, `rail-row-view.tsx`, `rail-menu.tsx`, `rail-dialogs.tsx`) in the coding app on
 // page stand-ins (`coding-stand-ins.tsx`), with the exact history moves of each step: a place's Settings from its ⋯ in
-// one step; a place's and a session's row dragged as their mentions, with their address (at the Pi's public origin once
+// one step; a place's and a session's row dragged as their mentions, with their address (at the Pi's public base once
 // known, the page's own while it isn't, the drag never held back); a project's + with Session
-// opening the start screen there, Back returning; Search and Inbox below + New, no headings, each session once,
+// opening the start screen there, Back returning; Search below + New and Inbox in the foot, no headings, each session once,
 // sessions, places, Archive and things (on by the rail foot's things switch); + New opens the add sheet at once
 // (Recommended first), Back closes it; a place opening with another app: its icon labelled, a click on it leaves the
 // coding app for that app in one step, Back returns, a session below it stays in the coding app with no "Open in" in
@@ -93,7 +93,7 @@ describe("the rail", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("drags a row with its address at the Pi's public origin (desktop)", async () => {
+	it("drags a row with its address at the Pi's public base (desktop)", async () => {
 		const origin = "https://pi.relay.test";
 		page = await codingStandIns({ address: at([PI]), viewport: DESKTOP, publicBase: origin }, context);
 		const row = await present(`[data-coding-row='${P3}']`);
@@ -109,7 +109,7 @@ describe("the rail", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("drags a row with the page's own address while the public origin isn't known (desktop)", async () => {
+	it("drags a row with the page's own address while the public base isn't known (desktop)", async () => {
 		page = await codingStandIns(
 			{ address: at([PI]), viewport: DESKTOP, publicBase: "https://pi.relay.test", failHolds: [PublicBase] },
 			context,
@@ -171,7 +171,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 		});
 
 		// Mario, 2026-12-08: the rail was four rows of chrome, headings, Active repeating the session, a tree-hide button.
-		it(`draws Search and Inbox below New, no headings, each session once; the foot's switch shows things (${form})`, async () => {
+		it(`draws Search below New and Inbox in the foot, no headings, each session once; the foot's switch shows things (${form})`, async () => {
 			page = await codingStandIns(
 				{
 					address: at([PI, LOOSE]),
@@ -192,11 +192,15 @@ for (const viewport of [DESKTOP, PHONE]) {
 			const create = await present(`${actions} [data-coding-new]`);
 			const more = await present(`${actions} [data-coding-new] + [data-coding-new-more]`);
 			const search = await present(`${actions} [data-command-menu-button]`);
-			const inbox = await present(`${actions} [data-command-menu-button] + [data-coding-inbox-entry]`);
+			const foot = viewport.phone
+				? "[data-coding-drawer] [data-coding-rail-foot]"
+				: "[data-coding-sidebar] [data-coding-rail-foot]";
+			const inbox = await present(`${foot} [data-coding-inbox-entry]`);
 			assert.equal(search.textContent, "Search");
-			assert.equal(inbox.textContent, "Inbox");
+			assert.match(inbox.getAttribute("aria-label") ?? "", /^Inbox/);
+			assert.ok(inbox.nextElementSibling?.matches("[data-coding-things-switch]"), "Inbox left of the things switch");
 			create.focus();
-			for (const next of [more, search, inbox]) {
+			for (const next of [more, search]) {
 				await page.user.keyboard("{Tab}");
 				assert.ok(document.activeElement === next, "Tab follows the displayed order");
 			}
@@ -207,7 +211,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 				Array.from(sections, (section) => section.dataset.codingSection),
 				["pi.coding.pinned-section", "pi.coding.places"],
 			);
-			assert.equal(document.querySelectorAll(`${rail} [data-coding-inbox-entry]`).length, 1);
+			assert.equal(document.querySelectorAll("[data-coding-inbox-entry]").length, 1);
 			await present(`${rail} [data-coding-level='${PI}'] > ul + [data-coding-archive] [data-coding-archive-fold]`);
 			assert.ok(document.querySelector(`${rail} [data-coding-search]`) === null);
 			assert.ok(document.querySelector(`${rail} [data-coding-pinned-label]`) === null, "no label without pins");
@@ -215,12 +219,9 @@ for (const viewport of [DESKTOP, PHONE]) {
 			// The session once (no Active repeating it), before the place.
 			assert.equal(document.querySelectorAll(`${rail} [data-coding-row='${LOOSE}']`).length, 1);
 			assert.deepEqual(itemsAt(PI), [LOOSE, P3]);
-			// Things on (the rail foot's switch): Pi's own things after its sessions and places.
-			const foot = viewport.phone
-				? "[data-coding-drawer] [data-coding-rail-foot]"
-				: "[data-coding-sidebar] [data-coding-rail-foot]";
-			await page.user.click(await present(`${foot} [data-coding-things-switch='off']`));
-			await present(`${foot} [data-coding-things-switch='on'][aria-pressed='true']`);
+			// All things (the rail foot's switch): Pi's own things after its sessions and places.
+			await page.user.click(await present(`${foot} [data-coding-things-switch='content']`));
+			await present(`${foot} [data-coding-things-switch='all']`);
 			await present(`${rail} [data-coding-level='${PI}'] [data-coding-thing]`);
 			assert.deepEqual(itemsAt(PI), [LOOSE, P3, tools]);
 			assert.ok(document.querySelector(`${rail} [data-things-from]`) === null, "no from");
@@ -483,7 +484,7 @@ describe("inline rename in the rail", () => {
 			},
 			context,
 		);
-		await page.user.click(await present("[data-coding-things-switch='off']"));
+		await page.user.click(await present("[data-coding-things-switch='content']"));
 		await page.user.dblClick(await present(`[data-coding-thing='${tools}']`));
 		const input = await present(field);
 		await page.user.keyboard("New tools{Enter}");
@@ -933,8 +934,8 @@ describe("a redesigned rail", () => {
 		);
 		const rail = `[data-test-my-rail='${PI}']`;
 		await present(`${rail} [data-coding-places] [data-coding-archive]`);
-		await present(`${rail} > [data-test-my-section="pi.coding.inbox"] > [data-coding-inbox-entry]`);
-		assert.equal(document.querySelectorAll(`${rail} [data-coding-inbox-entry]`).length, 1);
+		await present(`${rail} > [data-test-my-section="pi.coding.search"]`);
+		await present(`${rail} > [data-test-my-section="pi.coding.places"]`);
 		assert.ok(document.querySelector("[data-coding-rail]") === null, "the built-in rail replaced");
 		assert.deepEqual(page.errors, []);
 	});
@@ -960,10 +961,9 @@ for (const viewport of [DESKTOP, PHONE]) {
 			const search = await present(`${header} [data-command-menu-button]`);
 			const extra = `[data-test-root-action='${PI}']`;
 			const action = await present(`${header} [data-command-menu-button] + ${extra}`);
-			await present(`${header} ${extra} + [data-coding-inbox-entry]`);
 			assert.equal(document.querySelectorAll(extra).length, 1, "no second copy among the groups");
 			await page.user.click(action);
-			await present("[data-coding-things-switch='on']");
+			await present("[data-coding-things-switch='all']");
 			await page.user.click(search);
 			await present("[data-command-menu] input");
 			assert.ok(document.querySelector(extra) === action, "search keeps header actions mounted");
