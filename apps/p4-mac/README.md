@@ -157,7 +157,7 @@ scripts/nightly-daemons.sh ../../packages/env  # the nightly's pi-env daemons in
 ```
 
 It needs the checkout installed (at the root: `npm ci --ignore-scripts`, then `npm run hydrate:model-data`), Node 26 on
-the `PATH`, Xcode (including `ar` and `c++`), perl, jq, nodejs.org (the official Node archives), the npm registry
+the `PATH`, Xcode (including `ar` and `c++`), perl, jq, unzip, nodejs.org (the official Node archives), the npm registry
 (esbuild's packages), GitHub (PatchELF source) and deb.debian.org (libatomic for the Linux Node pieces only;
 if the pinned package has left the pool, snapshot.debian.org).
 Downloads are kept in `$TMPDIR/p4-pieces-cache/`. It also needs every system's
@@ -198,7 +198,7 @@ test plan ("Starting the Pi", below):
   a temporary folder: the pieces of the command-line install and their manifest (`apps/p4/docs/install.md`, "The
   pieces"), the Pi Roam piece from `release:p4:local` built by the pinned Node. Not its trial, which runs Pi Roam's
   release test against the pieces (`npm run pieces:p4:trial`, CI's `build-pi-roam`). It makes every platform's pieces,
-  about 272 MB, where the app takes three kinds.
+  about 360 MB, where the app takes three kinds.
 - `scripts/payload.sh <build>` assembles the payload from it, each piece checked against the manifest first: Node
   v26.15.1 of the darwin-arm64 Node piece (the official build, checked against `scripts/pins/pins.env`); the Pi Roam
   piece's `node_modules` (Pi Roam, its dependencies, esbuild) with its links replaced by what they name, every pi-env
@@ -336,7 +336,7 @@ own commit, and on main signs and publishes it. Its jobs, in order, each on a fr
 - `publish-cli`, for `nightly` only and once `test-app`, `test-scripts` and `build-pi-roam` passed, publishes the same
   build's pieces to dl's `pi-roam` (`apps/p4/docs/install.md`, "The build"); neither publish waits for the other.
 
-A `test` dispatch publishes none of the pieces; the tar stays an artifact of about 272 MB for 30 days. A run that fails
+A `test` dispatch publishes none of the pieces; the tar stays an artifact of about 360 MB for 30 days. A run that fails
 after the app published (`publish-cli`, say) is red, and the next contents diff skips it as its baseline
 (`previous-contents.sh` takes only successful runs).
 
@@ -362,6 +362,22 @@ takes the channels of `pi-mac-dev` and `pi-roam` only from a run of `pi-roam-mac
 environment (earendil-pkg's `src/dl/config.ts`; it still takes the file's former name, `p4-mac-release.yml`, until a
 run under the new one has published): GitHub's token names the run's top-level workflow, so a publish reached from any
 other workflow is refused, and the file keeps its name.
+
+`scripts/release-keys.sh` uploads those keys as the environment's secrets, each checked first:
+
+- `request-certificate` makes the signing key and a CSR to upload to Apple; `upload-certificate <file.cer>` checks
+  Apple's certificate against that key, the workflow's team and kind, and Apple's Developer ID G2 intermediate (its
+  chain to the Apple roots macOS trusts), then uploads both. It also imports them into the login keychain (the backup,
+  and local release signing through `.env`), warns unless local signing then finds exactly that one identity (after a
+  renewal the old certificate is there too: delete it), and deletes the pending key.
+- `upload-notary-key <AuthKey_ID.p8> <issuer ID>` uploads an App Store Connect API key once notarytool accepted it.
+- `upload-sparkle-key` uploads the Sparkle key in the login keychain, only when its public key is the workflow's. It
+  never makes one: a new key would stop the installed apps' updates.
+- `create-environment` creates the environment with deployments from main only; `status` lists which secrets
+  are uploaded and when, never their values.
+
+Run it yourself in a terminal, not through an agent: the keys go from files and the keychain straight into `gh secret
+set`, never to the output. Its header lists the commands.
 
 The app moves between the jobs as `scripts/app-zip.sh`'s zip, checked by its sha256 and its names (all inside
 `Pi Roam.app/`) before it is unpacked into a fresh folder; Pi Roam's build as `pi-roam-build.tar`, which `build-app`

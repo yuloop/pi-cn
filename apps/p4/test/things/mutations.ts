@@ -8902,7 +8902,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "A registered request type must opt in to worker raises",
 		file: "src/things/request-store.ts",
-		find: "if (this.#declaration(ask.type)?.workerRaise !== true) throw unavailableType();",
+		find: "if (declared?.workerRaise !== true) throw unavailableType();",
 		replace: "",
 		tests: ["test/things/request-session.test.ts"],
 		fails: "Missing expected rejection",
@@ -8918,9 +8918,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "Every admitted worker request records its conversation origin",
 		file: "src/things/request-store.ts",
-		find: "const receipt = await this.#raise(tx, { ...ask, workspace, by, key: retryKey }, origin);",
+		find: "const receipt = await this.#raise(tx, { ...ask, workspace, by, key: retryKey }, parked);",
 		replace:
-			"const receipt = await this.#raise(tx, { ...ask, workspace, by, key: retryKey }, ask.type === Question.name ? origin : undefined);",
+			"const receipt = await this.#raise(tx, { ...ask, workspace, by, key: retryKey }, ask.type === Question.name ? parked : undefined);",
 		tests: ["test/things/request-session.test.ts"],
 		fails: "an admitted worker raise records its origin",
 	},
@@ -8997,13 +8997,13 @@ const MUTATIONS: readonly Mutation[] = [
 	},
 
 	{
-		rule: "A request delivery rechecks retention after the bridge comes back",
+		rule: "A request delivery rechecks its request is still there after the bridge comes back",
 		file: "src/things/request-delivery.ts",
 		find: `					const delivery = await store.resolve(args, once);
 					if (delivery === undefined) return;`,
 		replace: "\t\t\t\t\tconst delivery = (await store.resolve(args, once)) ?? args.delivery;",
 		tests: ["test/things/request-session.test.ts"],
-		fails: "only the request retained when the bridge returns may be sent",
+		fails: "only a request still there when the bridge returns may be sent",
 	},
 	{
 		rule: "Legacy Question delivery jobs retire their answer-bearing records without a bridge",
@@ -9840,9 +9840,33 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "a month on, at another place: the last approval's place, until taken back",
 	},
 	{
-		rule: "ERNDL-1551: a removed session's approval is forgotten",
+		rule: "A request type without notice wakes its raising task instead of placing a status entry",
+		file: "src/things/request-store.ts",
+		find: "\t\t\tif (task === undefined) return delivery;\n",
+		replace: "\t\t\treturn delivery;\n",
+		tests: ["test/things/request-session.test.ts"],
+		fails: "settling a type without notice wakes its raising task, and places no status entry",
+	},
+	{
+		rule: "A request goes with its workspace's removal",
+		file: "src/things/request-store.ts",
+		find: "\t\t\ttx.delete(this.#rows, { request });\n",
+		replace: "",
+		tests: ["test/things/request-lifecycle.test.ts"],
+		fails: "the Inbox told",
+	},
+	{
+		rule: "A request deleted with its workspace moves the Inbox's revision",
 		file: "src/things/store.ts",
-		find: "\t\t\t\t\t\trequests.sessionGone(tx, workspace);\n",
+		find: "\t\t\t\tif (requestsGone) requestDeletions.set(uuidv7());\n",
+		replace: "",
+		tests: ["test/things/request-session.test.ts"],
+		fails: "the asker's request deleted",
+	},
+	{
+		rule: "ERNDL-1551: a removed session's approval is forgotten",
+		file: "src/things/request-store.ts",
+		find: "\t\ttx.delete(this.#approvals, { session });\n",
 		replace: "",
 		tests: ["test/things/request-elevation.test.ts"],
 	},

@@ -69,7 +69,7 @@ import {
 	type StoredRequestView,
 	type ThingRequestTarget,
 } from "./request-contract.ts";
-import { REQUEST_RETENTION_MS, type RequestDeadline } from "./request-deadlines.ts";
+import type { RequestDeadline } from "./request-deadlines.ts";
 import type { RequestDeliveries } from "./request-delivery.ts";
 import {
 	AskElevation,
@@ -175,6 +175,12 @@ export class RequestStore {
 			throw invalid("args", `things: the asker ${by.person} is no longer a person here`, {
 				message: messages.message("requestAskerUnavailable"),
 			});
+		// A session's agents ask only while it is live: one archived or removed has no work, and a request asked from a
+		// removed session would outlive the removal meant to take it.
+		if (by.kind === "agent" && (reads.rules.walkOf(by.session)?.length ?? 0) === 0)
+			throw invalid("args", `things: the asking session ${by.session} is unavailable`, {
+				message: messages.message("requestSessionUnavailable"),
+			});
 		const type = this.#declaration(args.type);
 		const recorded = await tx.get(this.#forms, { type: args.type });
 		if (type === undefined || !requestFormAllows(type, recorded)) throw unavailableType();
@@ -267,6 +273,8 @@ export class RequestStore {
 			closedAt: NO_TIME,
 			outcome: null,
 			revision: request,
+			// Decided now: the type may be gone, or changed, when the request settles.
+			notice: type.notice !== false,
 		});
 		for (const person of recipients)
 			tx.put(this.#addressees, { request, person, eligible: true, closed: false, reply: null, revision: request });
@@ -298,13 +306,16 @@ export class RequestStore {
 		session: SessionId,
 		{ origin, invocation, workspace = session, ...ask }: Static<typeof SessionRequestRaise>,
 	): Promise<SessionRequestReceipt> {
-		if (this.#declaration(ask.type)?.workerRaise !== true) throw unavailableType();
+		const declared = this.#declaration(ask.type);
+		if (declared?.workerRaise !== true) throw unavailableType();
 		const by = { kind: "agent", session } as const;
 		const retryKey = `worker-ask:${origin.conversation}:${invocation}:${origin.toolCall}`;
 		if (ask.type === AskRole.name)
 			throw invalid("args", "things: a role is no longer asked for: ask for an elevation (Admin) instead");
 		if (ask.type !== AskElevation.name) {
-			const receipt = await this.#raise(tx, { ...ask, workspace, by, key: retryKey }, origin);
+			// A type without notice wakes the task that raised it (a gate's parked call) when it settles: its invocation.
+			const parked = declared.notice === false ? { ...origin, task: invocation } : origin;
+			const receipt = await this.#raise(tx, { ...ask, workspace, by, key: retryKey }, parked);
 			return { request: receipt.request, status: receipt.status === "open" ? "open" : receipt.status.kind };
 		}
 		if (ask.to !== undefined) throw invalid("args", "things: an elevation is answered by the workspace's Admins");
@@ -578,9 +589,33 @@ export class RequestStore {
 		tx.put(this.#approvals, { session: agents.session, request: row.request, workspace: grant.workspace, lasted });
 	}
 
-	/** Forgets what `workspace` renews if it is a session (`ElevationApprovals`): its removal's clear, archived too. */
-	sessionGone(tx: Tx, workspace: WorkspaceId): void {
-		tx.delete(this.#approvals, { session: sessionOf(workspace) });
+	/**
+	 * Workspace `workspace`, cleared by its removal: the requests living in it and those its agents asked (if it is a
+	 * session), with their recipients, conversations and invocations, and what it renewed. A request stays until then
+	 * (no retention): its cards and Inbox history keep reading it. Whether a request was deleted (the Inbox's revision
+	 * then moves: a deleted row need not have been its newest).
+	 */
+	async clearWorkspace(tx: Tx, workspace: WorkspaceId): Promise<boolean> {
+		const session = sessionOf(workspace);
+		tx.delete(this.#approvals, { session });
+		// Index by_place and by_session, each in its own order; a request found by both is deleted once.
+		const gone = new Set<RequestId>();
+		for (const at of [
+			query(Requests)
+				.where((r) => eq(r.workspace, workspace))
+				.orderBy((r) => r.closedAt, "asc"),
+			query(Requests)
+				.where((r) => eq(r.session, session))
+				.orderBy((r) => r.closedAt, "asc"),
+		])
+			for await (const { request } of tx.rows(this.#rows, at)) gone.add(request);
+		for (const request of gone) {
+			tx.deleteWhere(this.#addressees, (r) => eq(r.request, request));
+			tx.deleteWhere(this.#roleInvocations, (r) => eq(r.request, request));
+			tx.deleteWhere(this.#conversations, (r) => eq(r.request, request));
+			tx.delete(this.#rows, { request });
+		}
+		return gone.size > 0;
 	}
 
 	/** The person who asked may withdraw an open request, or recover its existing outcome. */
@@ -624,43 +659,23 @@ export class RequestStore {
 		});
 	}
 
-	/** Reads only the two indexed heads: the first open deadline and the oldest closed request. */
+	/** Reads only the indexed head: the first open deadline. */
 	async deadline(tx: Tx): Promise<RequestDeadline | null> {
 		const open = query(Requests)
 			.where((r) => eq(r.closedAt, NO_TIME))
 			.orderBy((r) => r.expiresAt, "asc");
-		const closed = query(Requests)
-			.where((r) => gt(r.closedAt, NO_TIME))
-			.orderBy((r) => r.closedAt, "asc");
 		const {
 			items: [expiring],
 		} = await tx.page(this.#rows, open, 1);
-		const {
-			items: [purging],
-		} = await tx.page(this.#rows, closed, 1);
-		const purgeAt = purging === undefined ? undefined : epochPlus(purging.closedAt, REQUEST_RETENTION_MS);
-		if (expiring !== undefined && (purgeAt === undefined || expiring.expiresAt <= purgeAt))
-			return { kind: "expire", request: expiring.request, at: expiring.expiresAt };
-		return purging === undefined || purgeAt === undefined
-			? null
-			: { kind: "purge", request: purging.request, at: purgeAt };
+		return expiring === undefined ? null : { request: expiring.request, at: expiring.expiresAt };
 	}
 
-	/** Applies one deadline at its write's turn. A purge can remove a row older than the Inbox revision head. */
-	async applyDeadline(tx: Tx, deadline: RequestDeadline, ctx: Context): Promise<boolean> {
+	/** Expires one open request at its deadline, at its write's turn. */
+	async applyDeadline(tx: Tx, deadline: RequestDeadline, ctx: Context): Promise<void> {
 		const row = await tx.get(this.#rows, { request: deadline.request });
-		if (row === undefined) return false;
+		if (row === undefined) return;
 		const at = epochNow();
-		if (deadline.kind === "purge") {
-			if (row.closedAt === NO_TIME || epochPlus(row.closedAt, REQUEST_RETENTION_MS) > at) return false;
-			tx.deleteWhere(this.#addressees, (r) => eq(r.request, row.request));
-			if (row.type === AskRole.name || row.type === AskElevation.name)
-				tx.deleteWhere(this.#roleInvocations, (r) => eq(r.request, row.request));
-			tx.deleteWhere(this.#conversations, (r) => eq(r.request, row.request));
-			tx.delete(this.#rows, { request: row.request });
-			return true;
-		}
-		if (row.outcome !== null || row.expiresAt > at) return false;
+		if (row.outcome !== null || row.expiresAt > at) return;
 		const members = await this.#members(tx, row.request);
 		const type = await this.#type(tx, row.type);
 		let tally: RequestTally | undefined;
@@ -683,7 +698,6 @@ export class RequestStore {
 				? { request: row.request, at, kind: "expired", answers: settledAnswers(reads, members, tally) }
 				: outcomeOf(row.request, at, decision, members, tally, reads);
 		await this.#record(tx, row, members, outcome);
-		return false;
 	}
 
 	/** Closes requests of departing places and askers, and removes all departing people from the same electorate. */
@@ -1039,8 +1053,19 @@ export class RequestStore {
 		return row !== undefined && (kind === "raised" ? row.entry === undefined : row.delivery === "pending");
 	}
 
-	/** Loads the checked Question answer only for a still-pending, retained delivery. */
+	/**
+	 * Loads the checked Question answer only for a still-pending, retained delivery; a `notice: false` request's notice
+	 * is its raising task's wake, with a resolved one's result.
+	 */
 	async resolveDelivery(tx: Tx, delivery: RequestEntryReference): Promise<SessionRequestDelivery | undefined> {
+		if (delivery.kind === "notice") {
+			if (!(await this.deliveryPending(tx, delivery))) return undefined;
+			const row = await tx.get(this.#rows, { request: delivery.request });
+			const task = row?.notice === false ? row.origin?.task : undefined;
+			if (task === undefined) return delivery;
+			const result = row?.outcome?.kind === "resolved" ? row.outcome.result : undefined;
+			return { ...delivery, kind: "wake", task, ...(result === undefined ? {} : { result }) };
+		}
 		if (delivery.kind !== "settled" || delivery.status !== "resolved")
 			return (await this.deliveryPending(tx, delivery)) ? delivery : undefined;
 		const row = await tx.get(this.#rows, { request: delivery.request });
@@ -1107,7 +1132,9 @@ export class RequestStore {
 			!departing &&
 			row.by.kind === "agent" &&
 			row.origin !== undefined &&
-			row.type !== Question.name
+			row.type !== Question.name &&
+			// Its status entry, as raised; a type without notice starts no turn, but wakes its raising task (`wake`).
+			(row.notice || row.origin.task !== undefined)
 		) {
 			const destinations = query(RequestConversations).where((r) => eq(r.request, request));
 			for await (const { conversation } of tx.rows(this.#conversations, destinations)) {

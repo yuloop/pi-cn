@@ -276,6 +276,7 @@ export {
 	useScreenId,
 	type ViewRoute,
 } from "./web/route.ts";
+export { Sentence, type SentencePart, type SentenceProps, sentenceParts, slot } from "./web/sentence.ts";
 export { type Sheet, useSheet } from "./web/sheet.ts";
 export { TextEditor, type TextEditorProps } from "./web/text-editor.ts";
 export { useNarrowViewport } from "./web/viewport.ts";
@@ -336,4 +337,4 @@ export {
 	RequestSheet,
 	requestForm,
 } from "../../things/request-forms.ts";
-export { useRequest } from "../../things/use-request.ts";
+export { type RequestSettlement, useRequest } from "../../things/use-request.ts";

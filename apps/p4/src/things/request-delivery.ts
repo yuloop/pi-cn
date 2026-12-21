@@ -100,7 +100,7 @@ export function serveRequestDeliveries(
 						}
 						if ((await store.choose(args.delivery.id, main.conversation, once)) === undefined) return;
 					}
-					// Resolve the reference only after the bridge comes back, which can be after retention purged it.
+					// Resolve the reference only after the bridge comes back, which can be after the request went with its workspace.
 					const delivery = await store.resolve(args, once);
 					if (delivery === undefined) return;
 					// A bridge failure must not copy the wire answer into the job's persisted retry error.
@@ -110,6 +110,8 @@ export function serveRequestDeliveries(
 					} catch (error) {
 						if (delivery.kind === "settled" && delivery.answer !== undefined)
 							throw new Error("Question reply placement failed");
+						if (delivery.kind === "wake" && delivery.result !== undefined)
+							throw new Error("request wake placement failed");
 						throw error;
 					}
 					await store.acknowledge(args, result, once);

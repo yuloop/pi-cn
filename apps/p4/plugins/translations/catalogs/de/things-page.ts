@@ -5,6 +5,7 @@ import type { messages as page } from "@earendil-works/p4/v1/things";
 
 const UNTIL: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
 const SHORT_TIME: Intl.DateTimeFormatOptions = { timeStyle: "short" };
+const LIST = new Intl.ListFormat("de", { type: "conjunction" });
 
 export const catalog = {
 	namespace: "pi.things.page",
@@ -71,6 +72,9 @@ export const catalog = {
 		requestAllow: "Erlauben",
 		requestYes: "Ja",
 		requestNo: "Nein",
+		requestDeclinedBy: (name: string) => `Abgelehnt von ${name}`,
+		requestAnsweredBy: (name: string) => `Beantwortet von ${name}`,
+		requestAnsweredWith: (name: string, answer: string) => `${name} hat geantwortet: ${answer}`,
 		requestAnswerFailed: "Deine Antwort konnte nicht gesendet werden. Prüfe die Anfrage und versuche es erneut.",
 		requestInvalidAnswer: "Gib eine Antwort mit 1 bis 4.000 Zeichen ein oder wähle eine der vorgegebenen Antworten.",
 		questionAnswer: "Deine Antwort",
@@ -130,12 +134,12 @@ export const catalog = {
 				: by === "organization"
 					? "Von der Richtlinie deiner Organisation festgelegt"
 					: "Von der Geräterichtlinie festgelegt",
-		defaultsFrom: (by: string, fields: string) =>
+		defaultsFrom: (by: string, fields: readonly string[]) =>
 			by === "pi"
-				? `Standard aus pi.json: ${fields}`
+				? `Standard aus pi.json: ${LIST.format(fields)}`
 				: by === "organization"
-					? `Standard aus der Richtlinie deiner Organisation: ${fields}`
-					: `Standard aus der Geräterichtlinie: ${fields}`,
+					? `Standard aus der Richtlinie deiner Organisation: ${LIST.format(fields)}`
+					: `Standard aus der Geräterichtlinie: ${LIST.format(fields)}`,
 		notAvailable: "Nicht verfügbar",
 		appCannotShow: (app: string, place: string) => `${app} kann ${place} nicht anzeigen.`,
 		openDefault: "Mit Standardansicht öffnen",
@@ -249,6 +253,7 @@ export const catalog = {
 		elevatedShort: "erhoben",
 		placeAbove: "einem Ort darüber",
 		takeBackElevation: "Admin zurücknehmen",
+		byAgent: "einem Agenten",
 		byRemoved: "einer entfernten Person",
 		bySystemOwner: "dem System als Eigentümer",
 		bySystemMaker: "dem System als Ersteller",
@@ -286,12 +291,12 @@ export const catalog = {
 			count === 1
 				? "Auch 1 Person den Zugriff entziehen"
 				: `Auch ${formatNumber(count)} Personen den Zugriff entziehen`,
-		revokePeopleLine: (names: string) =>
-			`Für ${names} entfällt nur, was dieser Link gegeben hat: Eine anderweitig vergebene Rolle bleibt.`,
-		revokePeopleGroupLine: (names: string, group: string) =>
-			`Für ${names} entfällt nur, was dieser Link gegeben hat (seine Rolle, die Mitgliedschaft in ${group}): Alles andere bleibt.`,
-		revokeGoesLine: (names: string, count: number) =>
-			`${names} ${count === 1 ? "ist" : "sind"} nur über diesen Link beigetreten und ${count === 1 ? "wird" : "werden"} aus diesem Pi entfernt. Die Anmeldungen werden beendet.`,
+		revokePeopleLine: (names: readonly string[]) =>
+			`Für ${LIST.format(names)} entfällt nur, was dieser Link gegeben hat: Eine anderweitig vergebene Rolle bleibt.`,
+		revokePeopleGroupLine: (names: readonly string[], group: string) =>
+			`Für ${LIST.format(names)} entfällt nur, was dieser Link gegeben hat (seine Rolle, die Mitgliedschaft in ${group}): Alles andere bleibt.`,
+		revokeGoesLine: (names: readonly string[]) =>
+			`${LIST.format(names)} ${names.length === 1 ? "ist" : "sind"} nur über diesen Link beigetreten und ${names.length === 1 ? "wird" : "werden"} aus diesem Pi entfernt. Die Anmeldungen werden beendet.`,
 		open: "Öffnen",
 		hideHere: "Hier deaktivieren",
 		kindLivesIn: (kind: string, place: string) => `${kind} · liegt in ${place}`,
@@ -396,7 +401,8 @@ export const catalog = {
 		hour: "1 Stunde",
 		inviteAdminMany: "Alle, die diesen Link öffnen, werden hier Admin.",
 		inviteAdminManyThing: "Alle, die diesen Link öffnen, werden Admin dieses Dings.",
-		previewAgentMachines: (names: string) => `Der Agent dieser Sitzung arbeitet auf: ${names}`,
+		previewAgentMachines: (names: readonly string[]) =>
+			`Der Agent dieser Sitzung arbeitet auf: ${LIST.format(names)}`,
 		kindIn: (kind: string, place: string) => `${kind} · in ${place}`,
 		kindFrom: (kind: string, place: string) => `${kind} · aus ${place}`,
 		inPlace: (place: string) => `in ${place}`,
@@ -437,12 +443,12 @@ export const catalog = {
 		moveUp: "Nach oben",
 		moveConfirm: "Verschieben",
 		moveNothingLost: "Was hier geerbt wird und wer hier ist, bleiben unverändert.",
-		moveLostThings: (names: string) => `Gilt hier nicht mehr: ${names}`,
+		moveLostThings: (names: readonly string[]) => `Gilt hier nicht mehr: ${LIST.format(names)}`,
 		moveUnseenThings: (count: number) =>
 			count === 1
 				? "1 weiteres Ding, das du nicht sehen kannst"
 				: `${formatNumber(count)} weitere Dinge, die du nicht sehen kannst`,
-		moveLostPeople: (names: string) => `Nicht mehr hier: ${names}`,
+		moveLostPeople: (names: readonly string[]) => `Nicht mehr hier: ${LIST.format(names)}`,
 		moveUnseenPeople: (count: number) =>
 			count === 1 ? "1 weitere Person" : `${formatNumber(count)} weitere Personen`,
 		moveGroupUses: (count: number) =>
