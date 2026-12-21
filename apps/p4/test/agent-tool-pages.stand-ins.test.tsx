@@ -102,10 +102,13 @@ describe("agent tools in Settings and Override here", () => {
 					"Groups",
 					["groups", "group", "make_group", "rename_group", "remove_group", "add_member", "remove_member"],
 				],
-				["Questions and requests", ["ask", "ask_role", "request", "request_schema", "requests", "withdraw"]],
+				[
+					"Questions and requests",
+					["ask", "ask_elevation", "drop_elevation", "request", "request_schema", "requests", "withdraw"],
+				],
 				["Tool selection", ["manage"]],
 			],
-			"Deleted places and things can’t be restored.",
+			"Deleted places and things can't be restored.",
 		));
 	it("keeps the scope of review comments next to the review switches", () =>
 		checkPage(

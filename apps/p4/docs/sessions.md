@@ -37,7 +37,8 @@ start. Its `making` resolves the input and names the agent thing as its **fixed 
 - **`requires`** is checked again just before the commit: a model the new session's agents are offered there, and the
   maker's Use (an agent's Work) on the start machine.
 - **Private** (`shared: false`): `making` answers `private`, so the session is Private from its make's one commit: rows
-  from above stop at it (an Admin's pass), and its maker (Admin) and its own agents (Editor) are in it from that commit.
+  from above stop at it (an Admin's pass), and its maker (Admin, a person; agents making one Private need Admin where
+  they make it) and its own agents (Editor) are in it from that commit.
 - **Its name** (target §9, "A session's name"): a make with `nameFromFirstMessage` (the add sheet's form, which asks
   no name; the coding app's start) keeps the make's name as a stand-in on A's row; the worker finds the main
   conversation's first input in Durable and hands its name to `OwnAgent.name`, which renames the session, as the
@@ -66,11 +67,12 @@ ticks are the per-session rights over the agents, each at the lowest rung that h
 
 A session's own agents are Editor of it (written with the session), so an agent may switch its own model; its maker is
 Admin of it; whoever has a role at or above it has the ticks of their rung (target §11): `(P, G, Editor)` on a project
-gives G Send, Stop and Configure on every session's agent below P. A session's own agents make, move, remove and
-rename in it, but hiding what comes down and editing or overriding Defaults are agents' only at Admin: a setup agent's
-(`(P, agent:Setup, Admin)`, which makes Setup Private). Agents sending to other sessions is not built yet
-([ERNDL-726 Agent-to-agent](https://linear.app/earendil/issue/ERNDL-726)). Archiving the session needs Move on its
-parent (`archiveWorkspace`), never a tick on A.
+gives G Send, Stop and Configure on every session's agent below P. A session's own agents make, move, remove and rename
+in it, but hiding what comes down and editing or overriding Defaults are agents' only at Admin: a setup agent's
+(`(P, agent:Setup, Admin)`, which makes Setup Private). Send and Stop stay people's ticks: another session's agent
+reaches a session through the agent to agent plugin (`pi.agent-to-agent`), whose server code places its message as
+`{ kind: "agent", session, name }` and stops through `SessionControl`. Archiving the session needs Move on its parent
+(`archiveWorkspace`), never a tick on A.
 
 - **A is served on the server** (`thingServer` over the plugin's own store). Reading it never starts a worker: a header
   shows the model and run state of dozens of sessions for free.
@@ -319,8 +321,9 @@ built against an older version gets `contract_mismatch` and reloads.
 **Only its sender takes a queued input back** (`withdraw` checks the queued item's author against the caller, by
 person: any of their sign-ins), never a holder of Stop: Stop withdraws every person's typed queued message at once,
 each kept in the conversation's `ReturnsDoc` (`stop.ts`) until a composer of its sender's takes it back into the draft,
-in queue order, on any device (`transcript/taken-back.ts`); agents' and plugins' inputs and a widget's send stay queued
-for the next run (Durable's `onAbort: "keep"`). A person's own message is theirs alone. The session's own worker and
+in queue order, on any device (`transcript/taken-back.ts`); the session's own agents' messages, plugins' inputs and a
+widget's send stay queued for the next run (Durable's `onAbort: "keep"`); another session's agent's message is dropped
+(its sender can send again). A person's own message is theirs alone. The session's own worker and
 the server are refused, as for `submit`.
 
 **Entries** are Durable's: committed entries never change, so the page merges each view into Durable's
@@ -610,8 +613,10 @@ the location page, the one Change location… and Change default location… ans
 field (`useCommandMenuChip`; Backspace in the empty field takes it away and the page lists the machines), its home,
 Recent, Browse… and the other machines below an empty query; words search the machine's folders below the base
 folder (`Files.search` with `only: "folders"`), a path typed (`~/code/`, a full one, a relative one read in the base)
-lists that folder's subfolders (`Files.complete`) under "Use <path>", and Tab on a folder (`onContinue`) types its
-path to go into it, as Browse… does for the current folder. The base is the folder the location works in on the
+lists that folder's subfolders (`Files.complete`) under "Use <path>" (a path the machine says isn't there,
+`Files.nearestFolder`, asked only for a person with Use on it: after them "Create <path>", its hint how many folders
+it makes past one, its pick making them, `Files.makeFolder`), and Tab on a folder (`onContinue`) types its path to go
+into it, as Browse… does for the current folder. The base is the folder the location works in on the
 machine shown (a worktree, a folder picked at Global), or the preset's folder where it lies below that or is a scratch
 folder (below the machine's scratch root, `Files`' `home` read's `scratch`); a second chip after the machine's
 (Backspace takes it away first), the folders below it said by their path there (`apps/p4`); none at the home, or once
@@ -679,6 +684,13 @@ With more than one person in a session, people talk to each other in its transcr
 ([ERNDL-952 Chat mode](https://linear.app/earendil/issue/ERNDL-952)). Whom a message goes to is the sender's own
 choice, not the session's: two people may be in different modes at once.
 
+- **When chat is available** (`useOtherSender` in `transcript/chat-mode.tsx`): only in the main conversation when
+  another person has Send on the session's agent thing. An offline participant counts; a viewer, an agent or an empty
+  group does not. `ChatMember` checks the actual grants of the people listed in Share and of group members,
+  starting with one per group and checking further only where needed. Without another sender the switch and alternate
+  send actions disappear and sends go to Pi. Sharing again restores the person's choice. If that choice is chat,
+  the field stays editable while access loads, but Send and its shortcuts wait for a known recipient. Nothing is
+  queued: the person presses Send once the check finishes.
 - **The choice** (`transcript/chat-mode.tsx`): per person, session and device, a stored page slot. It is decided once,
   the first time the person's composer shows the session's main conversation: on when someone else is here then
   (`SessionPresence`, waiting until it counts the reader), off when they are alone. From then on only the person

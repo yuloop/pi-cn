@@ -13,7 +13,9 @@
 import {
 	BACKGROUND_CONTEXT,
 	type IdOf,
+	type KindName,
 	type LinkRow,
+	NO_KIND,
 	type PersonId,
 	type PluginName,
 	type RequestId,
@@ -116,6 +118,7 @@ import {
 	useViewChoices,
 	useViewOrder,
 } from "@earendil-works/p4/v1/web/kit";
+import { usePaneShown } from "@earendil-works/p4/v1/web/layout";
 import { useSessionFileServerNames } from "@earendil-works/p4/v1/web/mcp";
 import { type ListGroup, type ListSource, useReportedList } from "@earendil-works/p4/v1/web/mentions";
 import { usePreference } from "@earendil-works/p4/v1/web/preferences";
@@ -184,6 +187,7 @@ type Inputs = {
 		readonly moving: "thing";
 		readonly from: WorkspaceId;
 		readonly thing: ThingId;
+		readonly kind: KindName;
 		readonly name: string;
 	};
 	readonly held: readonly { readonly workspace: WorkspaceId }[];
@@ -341,6 +345,8 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
 		return usePageStep(page.kind === "app" || page.kind === "target" ? page : NO_PAGE, true);
 	},
 	usePageView: () => usePageView(),
+	// Outside a pane grid: `true`, the same answer.
+	usePaneShown: () => usePaneShown(),
 	usePeople: ({ w }) => usePeople(w),
 	usePluginInfo: () => usePluginInfo(SHOWN_PLUGINS),
 	usePluginWords: () => usePluginWords(),
@@ -411,7 +417,7 @@ function useInputs(w: WorkspaceId, t: ThingId, s?: string | null, request?: Requ
 			session: (s ?? w) as SessionId,
 			request,
 			target: { kind: "workspace", workspace: w },
-			moved: { moving: "thing", from: w, thing: t, name: "Bell" },
+			moved: { moving: "thing", from: w, thing: t, kind: NO_KIND, name: "Bell" },
 			held: [{ workspace: w }],
 		}),
 		[w, t, s, request],

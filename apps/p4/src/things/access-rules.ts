@@ -9,6 +9,7 @@
 // target §11), never a read of what is below.
 
 import type {
+	CallerKey,
 	Context,
 	GroupId,
 	KindName,
@@ -22,6 +23,7 @@ import type { Block } from "./block.ts";
 import type { Reads, ThingLine, WorkspaceLine } from "./caches.ts";
 import {
 	asThing,
+	asWorkspace,
 	type Caller,
 	callerKeyOf,
 	type ManagedBy,
@@ -37,7 +39,15 @@ import { type MakeCatalog, type MakeRefusal, type Makes, makeRefusalOf, makesOf,
 import { thingsPlugin } from "./plugin.ts";
 import { NO_ROLES, type OfferedRoles, offeredRoles } from "./plugin-roles.ts";
 import { lockBlock, type PolicyNow, restrictionBlock, rowBlock } from "./policy.ts";
-import { type CallerParties, NO_ROLE, type RoleAnswer, type RoleRowView, roleAt, type WalkStep } from "./role-at.ts";
+import {
+	type CallerParties,
+	NO_ROLE,
+	type RoleAnswer,
+	type RoleRowView,
+	roleAt,
+	type WalkRows,
+	type WalkStep,
+} from "./role-at.ts";
 import {
 	ABOVE_THE_ROOT,
 	type Answer,
@@ -51,7 +61,7 @@ import {
 	type WorkspaceAccess,
 } from "./rules.ts";
 import type { Audience, RungTable } from "./rung-table.ts";
-import { admin, editor, participant, type Role } from "./rungs.ts";
+import { admin, editor, type PartyRungs, participant, type Role, type Rung, reaches } from "./rungs.ts";
 import { judgedOf } from "./runs-facts.ts";
 import { CHANGING, NO_PARENT } from "./tables.ts";
 import { homeWalkOf, type ThingSide, thingRole, thingSideOf } from "./thing-rung.ts";
@@ -128,6 +138,8 @@ export type Asks = {
 	readonly reads: Reads;
 	catalog(): MakeCatalog;
 	who(caller: Caller): Who;
+	/** What kind `kind` asks at a place to hide, show, move or remove one of its things (`undefined`: nothing). */
+	placeAtLeast(kind: KindName): PartyRungs | undefined;
 	roleAt(who: Who, workspace: WorkspaceId): RoleAnswer;
 	roleOn(who: Who, workspace: WorkspaceId, thing: ThingId, given: ThingHere): RoleAnswer;
 	answer(workspace: WorkspaceId, thing: ThingOrWorkspaceId, caller: Caller): Answer | undefined;
@@ -148,6 +160,25 @@ export type Asks = {
 	 */
 	rolesAt(workspace: WorkspaceId, thing: ThingId | undefined): OfferedRoles;
 };
+
+/**
+ * The rung kind `kind` asks of `who` at `workspace` to hide or show, move or remove one of its things there
+ * (`placeAtLeast`, target §3; an uninstalled kind's as recorded) when their role there falls short of it; `undefined`
+ * when it asks none or they reach it. The one rule the commit's check (`placeCheck`) and the lists' row flag (`places`)
+ * read, so a page offers exactly what the write accepts.
+ */
+export function placeShortfall(
+	asks: Pick<Asks, "placeAtLeast" | "roleAt">,
+	who: Who,
+	workspace: WorkspaceId,
+	kind: KindName,
+): Rung | undefined {
+	const atLeast = asks.placeAtLeast(kind);
+	if (atLeast === undefined) return undefined;
+	const needed = atLeast[who.audience];
+	const { role } = asks.roleAt(who, workspace);
+	return role !== "none" && reaches(role, needed) ? undefined : needed;
+}
 
 /**
  * Where the picker offers a caller parties from (`AccessRules.offering`): who they are, the places where they are
@@ -171,6 +202,11 @@ export type AccessRulesSources = {
 	readonly accessOf: (workspace: WorkspaceId) => WorkspaceAccess;
 	/** The callers' roles per workspace kept between questions (the World's), or none. */
 	readonly memo: RoleMemo | undefined;
+	/**
+	 * Who each caller is, by caller key, kept for one step check's questions (its reads are one snapshot); none: made
+	 * per question (the World's reads change between them).
+	 */
+	readonly whos?: Map<CallerKey, Who>;
 	/** What its own work (counters) runs under. */
 	readonly context: Context;
 };
@@ -192,6 +228,9 @@ const NEW_AGENTS_IN_SESSION: RoleAnswer = { role: editor, extras: [], decided: n
 
 /** A new session's own agents' role on what comes down to it: Editor capped at Participant (rule (c)). */
 const NEW_AGENTS_ON_THINGS: RoleAnswer = { role: participant, extras: [], decided: null };
+
+/** No elevation anywhere: a walk over role rows alone (`AccessRules.grantedRole`). */
+const NOT_ELEVATED: WalkRows["elevated"] = () => false;
 
 /** The access rules over one read of the tables (see the file's head). */
 export class AccessRules implements Asks {
@@ -231,9 +270,23 @@ export class AccessRules implements Asks {
 		return offeredRoles(here, info);
 	}
 
-	/** Who `caller` is for one question: a person's entries read once. */
+	/** Who `caller` is for one question (for a step check's every question): a person's entries read once. */
 	who(caller: Caller): Who {
 		const key = callerKeyOf(caller);
+		const kept = this.#s.whos?.get(key);
+		if (kept !== undefined) return kept;
+		const who = this.#whoOf(caller, key);
+		this.#s.whos?.set(key, who);
+		return who;
+	}
+
+	/** The kinds' `placeAtLeast` as these rules read the kinds (an uninstalled kind's as recorded). */
+	placeAtLeast(kind: KindName): PartyRungs | undefined {
+		return this.#s.kinds().placeAtLeast(kind);
+	}
+
+	/** Who `caller` (of caller key `key`) is (see `who`). */
+	#whoOf(caller: Caller, key: CallerKey): Who {
 		switch (caller.kind) {
 			case "person": {
 				const entries = personOf(this.reads, caller.person);
@@ -284,10 +337,36 @@ export class AccessRules implements Asks {
 		return role;
 	}
 
-	/** Whether a role row at `at` names one of `parties`. */
+	/** Whether a role row or an elevation at `at` names one of `parties`. */
 	#rowsAt(at: ThingOrWorkspaceId, parties: CallerParties): boolean {
-		return this.#partyRowsAt(at, parties).size > 0;
+		return this.#partyRowsAt(at, parties).size > 0 || this.#elevatedAt(at, parties);
 	}
+
+	/**
+	 * Whether an elevation at `at` names one of `parties` (never on a thing): the place's elevations scanned when they
+	 * are fewer than the parties, else a keyed read per party (the smaller side, as `#partyRowsAt`).
+	 */
+	#elevatedAt(at: ThingOrWorkspaceId, parties: CallerParties): boolean {
+		const here = this.reads.elevations.index("here").get(asWorkspace(at));
+		if (here.size === 0) return false;
+		if (here.size <= parties.groups.length + 1) {
+			for (const { partyKey: key } of here.values()) {
+				if (key === parties.own || parties.groups.includes(key)) return true;
+			}
+			return false;
+		}
+		if (this.elevated(at, parties.own as PartyKey)) return true;
+		return parties.groups.some((key) => this.elevated(at, key as PartyKey));
+	}
+
+	/** Whether a live elevation of party `key` stands at `at` (a walk's step: a workspace, or a thing that has none). */
+	elevated(at: ThingOrWorkspaceId, key: PartyKey): boolean {
+		return this.reads.elevations.get({ at: asWorkspace(at), partyKey: key }) !== undefined;
+	}
+
+	/** `elevated` as a walk reads it (`WalkRows.elevated`): steps and parties named by the keys rows are stored under. */
+	readonly elevatedStep = (at: string, key: string): boolean =>
+		this.elevated(at as ThingOrWorkspaceId, key as PartyKey);
 
 	/**
 	 * `parties`' rows at `at`, by party key: the place's rows scanned when they are fewer than the parties, else a keyed
@@ -633,6 +712,22 @@ export class AccessRules implements Asks {
 		return this.#shareRole(parties, workspace, on, (at, party) => roles.get({ at, partyKey: party }));
 	}
 
+	/**
+	 * `shareRole` from the role rows alone, no elevation counted (target §11): what a party's rows give it, inherited ones
+	 * included, which a write of one part of its row keeps and Share's row shows under an elevation.
+	 */
+	grantedRole(parties: CallerParties, workspace: WorkspaceId, on: ShareTarget | undefined): RoleAnswer {
+		const roles = this.reads.roles;
+		return this.#shareRole(
+			parties,
+			workspace,
+			on,
+			(at, party) => roles.get({ at, partyKey: party }),
+			(walk) => walk,
+			NOT_ELEVATED,
+		);
+	}
+
 	/** `shareRole` as if the party's own row on its target (the thing, else the workspace) were gone: Share's "inherited". */
 	inheritedRole(parties: CallerParties, workspace: WorkspaceId, on: ShareTarget | undefined): RoleAnswer {
 		const roles = this.reads.roles;
@@ -678,16 +773,20 @@ export class AccessRules implements Asks {
 		);
 	}
 
-	/** `shareRole` over the role rows `rowOf` reads, its walk from `workspace` taken as `walked` gives it. */
+	/**
+	 * `shareRole` over the role rows `rowOf` reads and the elevations `elevated` finds (the live ones by default), its
+	 * walk from `workspace` taken as `walked` gives it.
+	 */
 	#shareRole(
 		parties: CallerParties,
 		workspace: WorkspaceId,
 		on: ShareTarget | undefined,
 		rows: (at: ThingOrWorkspaceId, party: PartyKey) => RoleRowView | undefined,
 		walked: (walk: readonly WalkStep[]) => readonly WalkStep[] = (walk) => walk,
+		elevated: WalkRows["elevated"] = this.elevatedStep,
 	): RoleAnswer {
 		// The walks name the places and parties they read by the keys rows are stored under.
-		const rowOf = (at: string, party: string) => rows(at as ThingOrWorkspaceId, party as PartyKey);
+		const rowOf: WalkRows = { row: (at, party) => rows(at as ThingOrWorkspaceId, party as PartyKey), elevated };
 		const found = this.walkOf(workspace);
 		const walk = found === undefined ? undefined : walked(found);
 		if (walk === undefined) return NO_ROLE;
@@ -697,7 +796,7 @@ export class AccessRules implements Asks {
 		const place = on.given.at === workspace ? walk : this.walkOf(on.given.at);
 		if (place === undefined) return NO_ROLE;
 		const home = roleAt(parties, homeWalkOf(on.thing, place), rowOf);
-		const own = [parties.own, ...parties.groups].flatMap((party) => rowOf(on.thing, party) ?? []);
+		const own = [parties.own, ...parties.groups].flatMap((party) => rowOf.row(on.thing, party) ?? []);
 		const opened = on.given.at === workspace ? ({ kind: "home" } as const) : ({ kind: "below", through } as const);
 		return thingRole(thingSideOf(home, own), opened);
 	}
@@ -719,13 +818,16 @@ export class AccessRules implements Asks {
 	#walk(parties: CallerParties, walk: readonly WalkStep[]): RoleAnswer {
 		this.#s.context.telemetry.metrics?.counter(WORLD_ROLE_WALKS).add(1);
 		const steps = new Map<string, ReadonlyMap<string, RoleRowView>>();
-		return roleAt(parties, walk, (at, key) => {
-			let rows = steps.get(at);
-			if (rows === undefined) {
-				rows = this.#partyRowsAt(at as ThingOrWorkspaceId, parties);
-				steps.set(at, rows);
-			}
-			return rows.get(key);
+		return roleAt(parties, walk, {
+			row: (at, key) => {
+				let rows = steps.get(at);
+				if (rows === undefined) {
+					rows = this.#partyRowsAt(at as ThingOrWorkspaceId, parties);
+					steps.set(at, rows);
+				}
+				return rows.get(key);
+			},
+			elevated: this.elevatedStep,
 		});
 	}
 
@@ -784,9 +886,9 @@ export class AccessRules implements Asks {
 	}
 
 	/**
-	 * The lines of the workspaces the parties with keys `keys` have role rows at (rows on things and gone workspaces
-	 * left out), read one at a time: a caller that stops at the first that decides (`offers`) reads no other. `read`
-	 * is called for every role row read, also one left out.
+	 * The lines of the workspaces the parties with keys `keys` have role rows or elevations at (rows on things and gone
+	 * workspaces left out), read one at a time: a caller that stops at the first that decides (`offers`) reads no other.
+	 * `read` is called for every role row read, also one left out.
 	 */
 	*#linesOf(keys: readonly PartyKey[], read?: () => void): Generator<WorkspaceLine> {
 		for (const key of keys) {
@@ -794,6 +896,10 @@ export class AccessRules implements Asks {
 				read?.();
 				if (role === "none") continue;
 				const line = this.#line(at as WorkspaceId);
+				if (line !== undefined) yield line;
+			}
+			for (const { at } of this.reads.elevations.index("byParty").get(key).values()) {
+				const line = this.#line(at);
 				if (line !== undefined) yield line;
 			}
 		}
@@ -808,7 +914,7 @@ export function computeAccess(
 	reads: Reads,
 	id: WorkspaceId,
 	accessOf: (workspace: WorkspaceId) => WorkspaceAccess,
-	kinds: Pick<KindsLookup, "overrides" | "lockedSeed">,
+	kinds: Pick<KindsLookup, "overrides" | "lockedSeed" | "placeAtLeast">,
 ): { readonly access: WorkspaceAccess; readonly parent: WorkspaceId } | undefined {
 	const entries = entriesOf(reads, id);
 	if (entries === undefined) return undefined;
@@ -822,7 +928,7 @@ export function computeAccess(
  */
 export function stepAccess(
 	reads: Reads,
-	kinds: Pick<KindsLookup, "overrides" | "lockedSeed">,
+	kinds: Pick<KindsLookup, "overrides" | "lockedSeed" | "placeAtLeast">,
 ): (workspace: WorkspaceId) => WorkspaceAccess {
 	const known = new Map<WorkspaceId, WorkspaceAccess>();
 	const accessOf = (id: WorkspaceId): WorkspaceAccess => {

@@ -16,7 +16,7 @@ what the app shows: the rail, the start screen, a session's area, Settings and t
 - **Project view** (`pi.coding.project`): a project's own view, the start composer at the project.
 - **Pinned** (mark `pi.coding.pinned`, a person's own value on a session) and the Selection of a person's pinned
   sessions (`pi.coding.pinned-sessions`), which the rail's Pinned section lists.
-- **Commands** in Cmd+K include New session, New project…, New Thing…, Open settings, Open inbox,
+- **Commands** in Cmd+K include New session, New project…, New thing…, Open settings, Open Inbox,
   Pin session, Unpin session, Rename project…, Archive project, Delete project…, Restore project…, Show sidebar,
   Hide sidebar, Hide things, Show content, Show all things, Close side panel and Open row menu (Shift+F10 or the ContextMenu key on
   a focused rail row).
@@ -33,8 +33,8 @@ what the app shows: the rail, the start screen, a session's area, Settings and t
 - `make({ workspace, name, folder, machine?, model?, private? })`: a project right below `workspace` (from
   `pi__things__workspace__workspaces`). `machine` is a row's `thing` from
   `pi__things__workspace__things({ kind: "pi__environments__machine" })`, This device when left out; `model` what its
-  sessions start with; `private: true` hides it from people above. Answers `{ workspace }`; you are Admin of what you
-  make.
+  sessions start with; `private: true` hides it from people above (needs Admin at the place). Answers
+  `{ workspace }`; you get no role of your own on what you make: your role at its place decides.
 
 The agents need Editor at `workspace` (a session's agents are at most Participant on what comes from above, so a
 person gives it), Work on the machine, and a model their new sessions there are offered.
@@ -49,7 +49,7 @@ return workspace;
 ## For people
 - **The rail** (a sidebar on a desktop, a drawer behind the left button or a swipe on a phone) starts with
   **+ New** when you can create things. It starts a session at the rail's root. Its ⋯ offers New Project,
-  other recommended kinds and **New Thing…**. **Search** has a row below it.
+  other recommended kinds and **New thing…**. **Search** has a row below it.
   Search opens the same menu as Cmd+K. Type to find commands, sessions across projects and local
   destinations. With Session search enabled, choose **Search messages for “…”** to search all sessions you can read.
   Session results show the containing workspace name when available. Message results show when the message was sent.
@@ -91,7 +91,7 @@ return workspace;
   A lock marks a Private session. Open Share to see the full list, with the people here now first.
 - **Settings**: a place's or thing's Settings show in the app's main area, reached from a row's ⋯ Settings or Cmd+K's
   Open settings.
-- **Inbox** (its button in the rail's foot, or Cmd+K's Open inbox) opens in the main area and brings together requests from your
+- **Inbox** (its button in the rail's foot, or Cmd+K's Open Inbox) opens in the main area and brings together requests from your
   workspaces.
   Its row stays highlighted while open. Press it again to return to the tab you were using.
   **Waiting for me** lists requests from all workspaces together, newest first. The badge appears when at least
