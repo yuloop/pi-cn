@@ -216,6 +216,12 @@ contribute(host, controlPlugin.id("stop"), (self) => {
   doubling with each failure within the hour, up to 10 minutes: `RETRY_MS`, `RETRY_MAX_MS`, `FAILURES_MS`), or at once
   on `retry` or an apply, so a person's input that crashes the worker never keeps the session from everyone; a stop
   suspends it until `retry`.
+- **An outdated worker:** a worker loads the base's code from disk, the server its own when it started. The start names
+  the server's contracts every session's agent needs (`ServerRuntime.worker.contracts`, `src/worker-contracts.ts`: the
+  session's `Workspace` and `ThingKindsView`); a worker with others (the checkout pulled, or the package updated, with
+  no restart since) says `outdated` and exits before it takes the session's lock. The runner then contributes the
+  session to `WorkerRefusals`, and the route denies people's holds of it with that message, so its page says that Pi
+  needs a restart. Workers started before go on. A retry or an apply tries again; the restart is what helps.
 - **A lost link** of a running worker (the server's heartbeat closed it: the worker stalled; or the worker's own:
   the server stalled, and the worker closed and exited 0) is no crash: the worker gets 5 s to exit (`GRACE_MS`), and
   its session's next start forks a new one (the route resolves a held session again once its link dropped; Durable
@@ -235,7 +241,7 @@ contribute(host, controlPlugin.id("stop"), (self) => {
   (the channel's `disconnect`), and this close only fires on a server that lives but stalls, where leaving costs the
   session a restart. The server's heartbeat still closes a stalled worker's link after 30 s. Its link's close by
   either side stops it: it does not wait for the channel's `disconnect`, which Node holds back while a message it
-  began to read is not whole (a server that stalled half way through writing one). It says `locked`,
+  began to read is not whole (a server that stalled half way through writing one). It says `outdated` or `locked`,
   `ready`, `reloaded` (control messages beside the link's frames on IPC, `src/api/v1/shared/control.ts`). Stopping, it
   closes its host, then its store, and exits within 3 s (`FORCED_EXIT_MS`, `src/worker.ts`).
 - **Idle:** the runner's worker facet calls `close` after `idleMs` (5 min, `IDLE_MS` in `src/server.ts`; 300 ms under
@@ -249,7 +255,7 @@ contribute(host, controlPlugin.id("stop"), (self) => {
 | Changed | What happens |
 | --- | --- |
 | a plugin's files | **Live reload:** server, running workers (the runner's `reload` step), page. Running calls finish on the old code; tables stay; a plugin whose new code fails keeps its old code. Each apply also finds plugins added to or removed from a root. |
-| a folder plugin's `package.json` (its author ran `npm install` there) | **Apply accepts the install:** the plugin is marked for install until an Apply, which counts it as installed and rebuilds it from `node_modules` ("Plugin sources" below); a `chord.external` package needs a restart |
+| a folder plugin's `package.json` (its author ran `npm install` there) | **Apply accepts the install:** the plugin is marked for install until an Apply (never a targeted one) finds npm's lockfile listing that `package.json`'s dependencies (none there: taken as done), counts it as installed and rebuilds it from `node_modules` ("Plugin sources" below); a restart only for a `chord.external` package installed at another version than the server loaded |
 | the base | **Restart needed:** the apply changes nothing of it and names the files; while a file the page's base read changed, it publishes no page scripts either (its `web` host fails `base code changed: restart first`, then those files; the page plugins stay changed): scripts built against the new `/v1` would fail on the page's old base. `pi-roam restart`, or the Plugins page's Restart on a supervised server (the agents' `pi__control__plugins__restart`), applies them: workers resume through Durable, pages reload if the page base changed. The loop around it: [developing.md](developing.md). |
 | a base file that won't resolve | **Base not compared**, with why; compared again next apply |
 | a base's recording that hangs | **Base not compared** past its deadline (3 minutes); the rollout goes on |
@@ -474,11 +480,19 @@ followed: each generation makes the list again, republished and reported (`pi.pl
 not applied, value-free; one the device policy's entry shadows not applied; a failure of what the entry asks now
 reported again under the generation then, an older one ignored). Chord's marks are followed too: a folder source whose
 dependencies Chord marks for install (its `package.json` changed) is listed `deps_changed` without a change of the
-source, until an Apply accepts the install its author ran (`src/accepted-installs.ts`: before the build, each marked
-plugin the apply takes counts as installed through Chord's `installed`, which dirties it, so the build bundles from
-`node_modules` as it is; Pi Roam never runs npm in the folder). A plugin whose install top lists `chord.external`
-packages stays marked, `deps_changed` with `next: "restart"`: Node keeps the version it loaded, and only a restart,
-whose discovery counts what it finds as installed, runs the new one. Every change of a record
+source, until an Apply accepts the install its author ran (`src/accepted-installs.ts`, `AcceptedInstalls`; Pi Roam
+never runs npm in the folder). Before its build, Apply (never a targeted apply: a switch's, a publication's or Check
+again's, which would publish what is outside its scope) calls Chord's `acceptInstall` once: one discovery, each install
+top a plugin asks an install for judged once with all its sharers as that discovery read them, excluded ones too, an
+accepted top credited (its plugins dirty, so the build bundles from `node_modules` as it is), then one verify (an edit
+made since asks again, never credited by a later sharer). A top is accepted when npm saw its `package.json` files: the
+top's `package-lock.json` lists, in its entry for each (`packages[""]`, a workspace by its own path), the same
+`dependencies`, `devDependencies`, `optionalDependencies` and `peerDependencies` (no lockfile: accepted; one that can't
+be parsed: refused), and no `chord.external` package of a sharer is installed at another version than this server
+first saw (each discovery's candidates are noted, `seen`: Node keeps the version it loaded, so a top whose external
+package changed version stays marked, its plugins `PluginMarks.restart`, listed `deps_changed` with `next:
+"restart"`, the Plugins page's Restart needed; a restart, whose discovery counts what it finds as installed, runs the
+new one; an external package at the same version, or one listed only since, which was bundled so far, needs none). Every change of a record
 goes through `submit` (one change per source in a batch: a second is refused before anything installs, and never takes a
 copy the first keeps; stopped before its turn, it discards every copy of its batch once, those it didn't reach too): a
 staged copy's dependencies installed first (never a folder source's), then at its turn of `ServerRuntime.plugins.change`
@@ -514,7 +528,7 @@ is marked so the next start serves the earlier copy. The Plugins page's source p
 | Entry point | For | Holds (target-api §2 lists every name) |
 | --- | --- | --- |
 | `@earendil-works/pi-roam/v1` | every facet; browser-safe | `plugin` (every name a plugin declares, target §2 "Names"), Chord's root less its definers of names, pi-schema's root, context helpers, `defineFacet`, `Server`, `Session`, `contribute`, `until`, `checkValue`, `withTicks`, `reportError`, the base's addresses (`SIGN_OUT_PATH`, `INVITE_PATH`); the things layer's shared names (kinds, interfaces, workspaces, roles and ticks, marks, selections, the lists and objects it serves) |
-| `/v1/server` | server facets | Chord's HTTP surface, `ServerRuntime`, `WorkerRunners`, `WorkerRunnerWraps`, `LinkOpened`, `PageHeadScripts`, `ServerCommands`, `SessionAccess`, the base's plugin state (read only), control messages, `processLock`, token helpers, `piEnvDaemons` and pi-env's client, pi-mcp's client, Durable's and pi-ai's roots; the things layer's server side (`thingServer`, `Things`, `People`, `ThingRecords`, `ThingCleanups`, `PersonsRemoved`, ...) |
+| `/v1/server` | server facets | Chord's HTTP surface, `ServerRuntime`, `WorkerRunners`, `WorkerRunnerWraps`, `WorkerRefusals`, `LinkOpened`, `PageHeadScripts`, `ServerCommands`, `SessionAccess`, the base's plugin state (read only), control messages, `processLock`, token helpers, `piEnvDaemons` and pi-env's client, pi-mcp's client, Durable's and pi-ai's roots; the things layer's server side (`thingServer`, `Things`, `People`, `ThingRecords`, `ThingCleanups`, `PersonsRemoved`, ...) |
 | `/v1/worker` | worker facets | `WorkerRuntime`, `WorkerBusy`, Durable's and pi-ai's roots with Durable's worker surface, `piEnvDaemons` and pi-env's client, `chord`, `hold`, `admitBySessionAccess` |
 | `/v1/web` | web facets | Chord's React bindings, `PageConnection`, component tokens, `namedContext`, the route, the link base (`LinkBase`, `useLinkHref`), sheets, popups, icons, the things layer's page side (`thingPage`, `appView`, the view host, its row components and hooks) |
 | `/v1/web/kit` | the base's component implementations and the page host (the things and chrome plugins, a token's replacement) | `PageRoot`, the page host's parts (`PageShown`, `usePageStep`, `useRoute`, ...), the registries of kinds' pages, faces and headings, the view order, the pickers' and owners' lists, the things plugin's own dialogs and moves, the tokens' props types |
