@@ -1094,8 +1094,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1547: every tool behind code mode is in the agent's inventory: a tool left out fails",
 		file: "plugins/markdown-documents/worker.ts",
-		find: "tools: ({ here }) => [make(here), write(), edit(), read()],",
-		replace: "tools: ({ here }) => [make(here), write(), edit()],",
+		find: "[read(), write(), edit(), make(here)]",
+		replace: "[write(), edit(), make(here)]",
 		tests: ["test/agent-tool-names.test.ts"],
 	},
 	{
@@ -2860,8 +2860,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1789: an HTML page's refused frame address shows its words in the frame's place",
 		file: "plugins/html-widgets/widget-frame.tsx",
-		find: 'if (answer.kind === "failed") return <ErrorLine text={answer.error} />;',
-		replace: 'if (answer.kind === "failed") return null;',
+		find: "<ErrorLine text={answer.error} />",
+		replace: "{null}",
 		tests: ["plugins/html-widgets/test/widget-view.component.test.tsx"],
 		fails: "the refusal's words",
 	},
