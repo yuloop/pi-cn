@@ -174,7 +174,10 @@ export const messages = chromePlugin.messages({
 		originInstalled: "Installed",
 		originYours: "Your own",
 		pluginWarnings: "Warnings",
+		pluginNeedsMissing: "Needs, not installed",
 		pluginNeedsOff: "Needs, turned off",
+		pluginNeedsOld: "Needs a newer version",
+		orNewer: (plugin: string, version: string) => `${plugin} ${version} or newer`,
 		pluginRequires: "Requires",
 		pluginNeededBy: "Needed by",
 		changelog: "Changelog",
@@ -264,12 +267,16 @@ export const messages = chromePlugin.messages({
 		updateBlocked: (version: string, needs: string) => `${version} needs Pi Roam ${needs}`,
 		checkFailed: (why: string) => `Couldn't check for updates: ${why}`,
 		updateTo: (version: string) => `Update to ${version}`,
+		update: "Update",
+		updateAsk: (label: string) => `Update ${label}?`,
 		updating: "Updating…",
 		retrying: "Retrying…",
 		remove: "Remove",
 		removeAsk: (label: string) => `Remove ${label}?`,
 		removeWhat: (names: readonly string[]) => `Its plugins stop (${LIST.format(names)}); their data stays.`,
 		removeWhatNone: "Its plugins stop; their data stays.",
+		// What a removal does (`removeWhat`), then who needs its plugins (`neededBy`), as sentences.
+		removeWhole: (what: string, needed: readonly string[]) => [what, ...needed.map((each) => `${each}.`)].join(" "),
 		neededBy: (plugin: string, requires: string) => `${plugin} needs ${requires}`,
 		dismiss: "Dismiss",
 		updateAll: (count: number) => `Update all (${formatNumber(count)})`,
@@ -349,6 +356,20 @@ export const messages = chromePlugin.messages({
 		// The Sign-ins section (`me-sign-ins.tsx`): its groups, each sign-in's facts, its Sign out and that one's question.
 		signIns: "Sign-ins",
 		anotherDevice: "Sign in another device",
+		// Pi on the device the person holds (`me-this-device.tsx`): the section's name, a line, where a browser's menu has
+		// it (each browser's own words, in each language), and that it is done.
+		toHomeScreen: "Add to home screen",
+		toHomeScreenLine: "Pi gets its own icon and opens without the browser around it. You stay signed in.",
+		asApp: "Open Pi as an app",
+		asAppLine: "Pi gets its own window and icon. You stay signed in.",
+		androidMenu:
+			"Pi may be on your home screen already. If not, open the browser's menu and choose Add to Home screen.",
+		chromeMenu:
+			"Pi may be an app here already. If not, open the browser's menu, then Cast, save, and share, and choose Install Pi Roam.",
+		edgeMenu:
+			"Pi may be an app here already. If not, open the browser's menu, then More tools, Apps, and choose Install this site as an app.",
+		isOnHome: "Pi is on your home screen.",
+		isApp: "Pi is an app on this computer now.",
 		signInsHint: "Every browser and device signed in as you.",
 		thisBrowser: "This browser",
 		otherSignIns: "Other sign-ins",

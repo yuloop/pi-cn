@@ -35,12 +35,16 @@ pi-roam plugin check    check a plugin's repository (the working folder by defau
 pi-roam plugin off|on   turn plugins off or on in the running Pi (--only: the named ones alone); refused with why when
                         another plugin needs one or one needs another; a stopped Pi takes pi.json's plugins.off and
                         plugins.on
-pi-roam plugin list     the running Pi's plugins: where each comes from, on or off, what locks it (--json: for programs)
+pi-roam plugin list     the running Pi's plugins: where each comes from, on or off, what locks it, what it needs and
+                        lacks (--json: for programs)
 pi-roam plugin install <source> [--yes]
                         install a plugin source (npm:, git:, a git URL, a folder) on the running Pi, with the plugins it
                         requires that say where they come from: it shows all it found and asks once (--yes: doesn't)
-pi-roam plugin remove|update|retry [<source>]
-                        remove an added source, update one (or every source with an update), try one again
+pi-roam plugin remove|retry <source>
+                        remove an added source (asking first where other plugins need its own), try one again
+pi-roam plugin update [<source>] [--yes]
+                        update one, or every source with an update; one whose new version requires more plugins shows
+                        them and asks once (--yes: doesn't)
 pi-roam plugin check-updates|sources [--json]
                         every plugin source with its version and state; check-updates asks their registries first
 ```
@@ -92,6 +96,9 @@ What that means for the setup:
   `proxy_set_header Host $http_host`, `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers.
 - The hop from the proxy to Pi is clear text, sign-in tokens included: keep it on a private network or a tunnel
   (WireGuard, SSH), never across one others can read.
+- The page's and the plugins' addresses also answer with `/pwa` in front (`/pwa/x/<plugin>/…` is `/x/<plugin>/…`: where
+  the app on an Android phone lives). A proxy that blocks or protects one of them has to do the same for it under
+  `/pwa`. Pi's own (`/_pi-roam/…`: sign-in, invites) have one address.
 - A host name is no secret and no access control: anyone who reaches the port skips the proxy and whatever it checks
   (a login, a client certificate, a rate limit). Firewall the port to the proxy.
 

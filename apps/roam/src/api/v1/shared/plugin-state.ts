@@ -1,10 +1,24 @@
 // The base's plugin state as data (target §21), which the control plugin shows to the owner.
 // The base keeps it (`ServerRuntime.plugins`); server code only reads it.
 
-import { arr, type Brand, bool, int, lit, nul, obj, oneOf, opt, type Static, str, union } from "@earendil-works/chord";
+import {
+	arr,
+	type Brand,
+	bool,
+	int,
+	lit,
+	nul,
+	obj,
+	oneOf,
+	opt,
+	type Schema,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/chord";
 import { ConfigSource } from "./config-layer.ts";
 import { EpochMs, PluginName, PluginPath, SessionId } from "./ids.ts";
-import { PluginManifest, PluginOrigin } from "./plugin-manifest.ts";
+import { PluginManifest, PluginManifestV1, PluginOrigin } from "./plugin-manifest.ts";
 
 /**
  * One plugin's failure on one host: Chord's message as Chord formats it (`file:line:column: text` where located), a
@@ -211,19 +225,27 @@ export type PluginVerdict = Static<typeof PluginVerdict>;
  * (`null`: none could be read whole), the manifest's warnings, which of README and CHANGELOG it has, the selection's
  * verdict and its switch (`null`: refused or shadowed, nothing to switch).
  */
-export const PluginRow = obj({
-	plugin: PluginPath,
-	root: str(),
-	rootRequired: bool(),
-	dir: str(),
-	facets: arr(str()),
-	origin: PluginOrigin,
-	manifest: union([nul(), PluginManifest]),
-	warnings: arr(str()),
-	docs: obj({ readme: bool(), changelog: bool() }),
-	verdict: PluginVerdict,
-	switch: union([nul(), PluginSwitch]),
-});
+export const PluginRow = obj(rowWith(PluginManifest));
+
+/** `PluginRow` as 1.12.0 released it, with that manifest: plugins written for it get this one (`moved.json`). */
+export const PluginRowV1 = obj(rowWith(PluginManifestV1));
+
+/** A row's fields, its manifest's schema `manifest`. */
+function rowWith<M extends Schema>(manifest: M) {
+	return {
+		plugin: PluginPath,
+		root: str(),
+		rootRequired: bool(),
+		dir: str(),
+		facets: arr(str()),
+		origin: PluginOrigin,
+		manifest: union([nul(), manifest]),
+		warnings: arr(str()),
+		docs: obj({ readme: bool(), changelog: bool() }),
+		verdict: PluginVerdict,
+		switch: union([nul(), PluginSwitch]),
+	};
+}
 
 /** A plugin the last discovery found (see `PluginRow`). */
 export type PluginRow = Static<typeof PluginRow>;
@@ -456,3 +478,18 @@ export const RecheckAnswer = union([
 
 /** Check again, answered (see `RecheckAnswer`). */
 export type RecheckAnswer = Static<typeof RecheckAnswer>;
+
+/**
+ * A requirement that doesn't run as a plugin needs it: missing, off, or older than the version asked for (`atLeast`,
+ * `null`: any); with where the plugin's manifest says it comes from (`null`: it doesn't), as an install takes it
+ * (`request`) and as people read it (`label`).
+ */
+export const PluginNeed = obj({
+	plugin: PluginName,
+	state: oneOf("missing", "off", "old"),
+	source: union([nul(), obj({ request: str(), label: str() })]),
+	atLeast: union([nul(), str()]),
+});
+
+/** A requirement that doesn't run as a plugin needs it (see `PluginNeed`). */
+export type PluginNeed = Static<typeof PluginNeed>;
