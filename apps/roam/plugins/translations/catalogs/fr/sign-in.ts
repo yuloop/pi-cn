@@ -56,8 +56,9 @@ export const catalog = {
 		homeText:
 			"Pi a sa propre icône et s’ouvre sans le navigateur autour. À la première ouverture, il se connecte tout seul à votre nom.",
 		homeShow: "Montrez-moi comment",
-		homeShare: "Touchez Partager. Il peut se trouver derrière le bouton •••.",
-		homeAdd: "Touchez Sur l’écran d’accueil. Il peut se trouver derrière En voir plus.",
+		homeShare:
+			"Touchez Partager (derrière •••, sur iOS 27 derrière ≡ dans la barre d’adresse), puis En voir plus, s’il est là.",
+		homeAdd: "Touchez Sur l’écran d’accueil. Il faut peut-être faire défiler vers le bas.",
 		homeConfirm: "Laissez Ouvrir comme app web activé et touchez Ajouter.",
 		homeOpenSoon:
 			"Ouvrez ensuite Pi depuis sa nouvelle icône dans la journée, pour qu’il puisse se connecter tout seul.",
